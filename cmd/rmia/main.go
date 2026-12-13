@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"golang.org/x/term"
@@ -39,32 +41,46 @@ func run(ctx context.Context) error {
 	}
 	httpClient := &http.Client{Timeout: 60 * time.Second}
 	store := auth.FileStore{Path: filepath.Join(home, "credentials.json")}
-	// The client of the platform the user signed in to.
-	platformClient := func() (*platform.Client, error) {
+	tokens := auth.StoredTokens{Store: store, HTTP: httpClient}
+	// A client of the platform the user signed in to, on its API or on its sign-in service.
+	client := func(baseURL func(auth.Credentials) string) (*platform.Client, error) {
 		creds, err := store.Load()
 		if err != nil {
 			return nil, err
 		}
-		return &platform.Client{
-			BaseURL: creds.Profile.APIURL,
-			HTTP:    httpClient,
-			Tokens:  auth.StoredTokens{Store: store, HTTP: httpClient},
-		}, nil
+		return &platform.Client{BaseURL: baseURL(creds), HTTP: httpClient, Tokens: tokens}, nil
 	}
+	api := func(c auth.Credentials) string { return c.Profile.APIURL }
+	issuer := func(c auth.Credentials) string { return c.Profile.Issuer }
 
 	deps := cli.Deps{
-		Out:         os.Stdout,
-		Err:         os.Stderr,
-		Home:        home,
-		Version:     version,
-		Getenv:      os.Getenv,
-		Auth:        auth.DeviceLogin{HTTP: httpClient, Out: os.Stderr},
-		Credentials: store,
-		Dialer:      remote.SSHDialer{Passphrase: askPassphrase},
-		Clusters:    func() (cli.ClusterRegistry, error) { return platformClient() },
-		Addons:      func() (cli.AddonSwitch, error) { return platformClient() },
+		Out:     os.Stdout,
+		Err:     os.Stderr,
+		Home:    home,
+		Version: version,
+		BrowserAuth: func(port int) cli.Authenticator {
+			return auth.BrowserLogin{HTTP: httpClient, Out: os.Stderr, Open: openBrowser, Port: port}
+		},
+		DeviceAuth:    auth.DeviceLogin{HTTP: httpClient, Out: os.Stderr},
+		Credentials:   store,
+		Context:       config.ContextFile{Path: filepath.Join(home, "config.json")},
+		Dialer:        remote.SSHDialer{Passphrase: askPassphrase},
+		Clusters:      func() (cli.ClusterRegistry, error) { return client(api) },
+		Addons:        func() (cli.AddonSwitch, error) { return client(api) },
+		BusinessUnits: func() (cli.BusinessUnitLister, error) { return client(issuer) },
 	}
 	return cli.NewRootCommand(deps).ExecuteContext(ctx)
+}
+
+func openBrowser(url string) error {
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	case "darwin":
+		return exec.Command("open", url).Start()
+	default:
+		return exec.Command("xdg-open", url).Start()
+	}
 }
 
 func askPassphrase(keyPath string) ([]byte, error) {

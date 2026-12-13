@@ -20,7 +20,7 @@ func runAddon(t *testing.T, addons *fakeAddons, args ...string) (string, error) 
 	t.Helper()
 	var out bytes.Buffer
 	root := NewRootCommand(Deps{
-		Out: &out, Err: &out, Home: t.TempDir(), Getenv: func(string) string { return "" },
+		Out: &out, Err: &out, Home: t.TempDir(), Context: &memContext{},
 		Addons: func() (AddonSwitch, error) { return addons, nil },
 	})
 	root.SetArgs(args)

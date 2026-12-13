@@ -37,11 +37,16 @@ func newCreateClusterCommand(d Deps) *cobra.Command {
 		Short: "Register a k3s cluster for a business unit or a whole organization",
 		Long: `Registers a cluster with the platform, which joins it from the hub.
 
-With --business-unit the cluster belongs to that business unit. With --org it belongs to the
-organization, and every business unit of it can use it. The platform sets the labels after
+By default the cluster belongs to the business unit chosen with rmia set-bu, or to the one of
+--business-unit. With --org it belongs to the organization, and every business unit of it can
+use it. The platform sets the labels after
 checking your rights; you cannot register a cluster shared by every organization.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			org, businessUnit, err := f.owner.resolve(d.Context)
+			if err != nil {
+				return err
+			}
 			raw, endpoint, err := f.readKubeconfig(cmd.Context(), d)
 			if err != nil {
 				return err
@@ -59,8 +64,8 @@ checking your rights; you cannot register a cluster shared by every organization
 				Alias:        f.alias,
 				Description:  f.description,
 				KubeConfig:   string(ready),
-				Org:          f.owner.org,
-				BusinessUnit: f.owner.businessUnit,
+				Org:          org,
+				BusinessUnit: businessUnit,
 				Provider:     f.provider,
 				Region:       f.region,
 			})

@@ -30,12 +30,15 @@ type DeviceLogin struct {
 
 func (d DeviceLogin) Login(ctx context.Context, profile config.Profile) (Credentials, error) {
 	if profile.ClientID == "" {
-		return Credentials{}, fmt.Errorf("no client id for %s: give --client-id or set RMIA_CLIENT_ID", profile.Issuer)
+		return Credentials{}, fmt.Errorf("no client id for %s: give --client-id", profile.Issuer)
 	}
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, d.HTTP)
 	endpoints, err := discover(ctx, d.HTTP, profile.Issuer)
 	if err != nil {
 		return Credentials{}, err
+	}
+	if endpoints.DeviceAuthURL == "" {
+		return Credentials{}, fmt.Errorf("%s offers no sign-in by code: sign in from a browser", profile.Issuer)
 	}
 	profile.TokenURL = endpoints.TokenURL
 	cfg := oauth2Config(profile, endpoints)
@@ -75,14 +78,15 @@ func discover(ctx context.Context, client *http.Client, issuer string) (oauth2.E
 		return oauth2.Endpoint{}, fmt.Errorf("%s answered %s to its discovery", issuer, resp.Status)
 	}
 	var doc struct {
+		Auth   string `json:"authorization_endpoint"`
 		Device string `json:"device_authorization_endpoint"`
 		Token  string `json:"token_endpoint"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
 		return oauth2.Endpoint{}, fmt.Errorf("the discovery of %s cannot be read: %w", issuer, err)
 	}
-	if doc.Device == "" || doc.Token == "" {
-		return oauth2.Endpoint{}, fmt.Errorf("%s offers no device sign-in", issuer)
+	if doc.Token == "" {
+		return oauth2.Endpoint{}, fmt.Errorf("the discovery of %s gives no token endpoint", issuer)
 	}
-	return oauth2.Endpoint{DeviceAuthURL: doc.Device, TokenURL: doc.Token}, nil
+	return oauth2.Endpoint{AuthURL: doc.Auth, DeviceAuthURL: doc.Device, TokenURL: doc.Token}, nil
 }

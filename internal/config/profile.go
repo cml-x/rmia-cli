@@ -15,13 +15,6 @@ type Profile struct {
 	TokenURL string `json:"tokenUrl,omitempty"`
 }
 
-// Set at build time with -ldflags "-X github.com/cml-x/rmia-cli/internal/config.DefaultClientID=...".
-var (
-	DefaultIssuer   = "https://auth.rmia.io"
-	DefaultAPIURL   = "https://api.rmia.io"
-	DefaultClientID = ""
-)
-
 // Home is the folder of the CLI's files, ~/.rmia unless RMIA_HOME says otherwise.
 func Home() (string, error) {
 	if home := os.Getenv("RMIA_HOME"); home != "" {

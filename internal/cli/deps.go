@@ -22,6 +22,12 @@ type CredentialStore interface {
 	Delete() error
 }
 
+// ContextStore keeps ~/.rmia/config.json: region, organization, business unit.
+type ContextStore interface {
+	Load() (config.Context, error)
+	Save(config.Context) error
+}
+
 type Dialer interface {
 	Dial(ctx context.Context, t remote.Target) (remote.Session, error)
 }
@@ -34,17 +40,24 @@ type AddonSwitch interface {
 	SetClusterAddon(ctx context.Context, r platform.AddonRequest) (platform.AddonState, error)
 }
 
+type BusinessUnitLister interface {
+	BusinessUnits(ctx context.Context) ([]config.Named, error)
+}
+
 // Deps are the collaborators of the commands.
 type Deps struct {
 	Out, Err io.Writer
 	Home     string
 	Version  string
-	Getenv   func(string) string
 
-	Auth        Authenticator
+	// BrowserAuth signs in from the browser, answering on the loopback port given (0: any).
+	BrowserAuth func(port int) Authenticator
+	DeviceAuth  Authenticator
 	Credentials CredentialStore
+	Context     ContextStore
 	Dialer      Dialer
 	// Built on demand, from the stored credentials.
-	Clusters func() (ClusterRegistry, error)
-	Addons   func() (AddonSwitch, error)
+	Clusters      func() (ClusterRegistry, error)
+	Addons        func() (AddonSwitch, error)
+	BusinessUnits func() (BusinessUnitLister, error)
 }

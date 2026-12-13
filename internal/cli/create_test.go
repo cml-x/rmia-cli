@@ -44,7 +44,7 @@ func run(t *testing.T, registry *fakeRegistry, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
 	root := NewRootCommand(Deps{
-		Out: &out, Err: &out, Home: t.TempDir(), Getenv: func(string) string { return "" },
+		Out: &out, Err: &out, Home: t.TempDir(), Context: &memContext{},
 		Dialer:   noDialer{},
 		Clusters: func() (ClusterRegistry, error) { return registry, nil },
 	})
@@ -81,7 +81,7 @@ func TestCreateClusterForAnOrganization(t *testing.T) {
 
 func TestCreateClusterNeedsAnOwner(t *testing.T) {
 	_, err := run(t, &fakeRegistry{}, "create", "cluster", "--name", "c", "--kubeconfig", kubeconfigPath(t))
-	if err == nil || !strings.Contains(err.Error(), "org business-unit") {
+	if err == nil || !strings.Contains(err.Error(), "rmia set-bu") {
 		t.Fatalf("err = %v", err)
 	}
 }

@@ -31,9 +31,13 @@ func newAddonCommand(d Deps, enabled bool) *cobra.Command {
 
 The platform sets up each addon once; this command only adds your cluster to it, or removes it.
 The settings of the addon, such as where the telemetry goes, are given by the platform.`,
-		Example: "  rmia " + verb + " otel --cluster paris-1 --business-unit <id>",
+		Example: "  rmia " + verb + " otel --cluster paris-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			org, businessUnit, err := owner.resolve(d.Context)
+			if err != nil {
+				return err
+			}
 			addons, err := d.Addons()
 			if err != nil {
 				return err
@@ -42,8 +46,8 @@ The settings of the addon, such as where the telemetry goes, are given by the pl
 				Addon:        args[0],
 				Cluster:      cluster,
 				Enabled:      enabled,
-				Org:          owner.org,
-				BusinessUnit: owner.businessUnit,
+				Org:          org,
+				BusinessUnit: businessUnit,
 			})
 			if err != nil {
 				return err

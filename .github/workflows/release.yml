@@ -24,4 +24,3 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RMIA_CLIENT_ID: ${{ vars.RMIA_CLIENT_ID }}

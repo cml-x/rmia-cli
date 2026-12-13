@@ -13,7 +13,7 @@ this page is still to build.
 |---|---|
 | Language, repository | Go (cobra), new repository `github.com/cml-x/rmia-cli`, one binary per OS |
 | Access to the hub | Through the API of the platform with the user's Zitadel token. The CLI never holds a kubeconfig of the hub |
-| Sign-in | `rmia login`, device authorization flow of Zitadel |
+| Sign-in | `rmia login`, authorization code with PKCE in the browser, as the console; device code with `--no-browser` |
 | Labels of a cluster | Prefixed keys, `rmia.io/org` and `rmia.io/business-unit` |
 | Owner of a cluster | A business unit (`--business-unit`, its organization is deduced) or a whole organization (`--org` alone, every business unit of it sees the cluster). One of the two is required |
 | Reaching the client's API | Public address, port 6443 open to the hub only |
@@ -48,9 +48,30 @@ what is in place, like the scripts it replaces.
 
 ### rmia login
 
-The CLI runs the device authorization flow against the Zitadel issuer. It prints a code and a URL,
-the user approves in a browser, and the CLI stores the tokens in `~/.rmia/credentials.json` (mode 600) and
-refreshes them. `whoami` prints the user, the organizations and business units the token gives.
+The CLI signs in the way the console does, authorization code with PKCE (S256). It listens on
+`127.0.0.1:53682`, opens the sign-in page in the browser with the redirection
+`http://127.0.0.1:53682/cli/callback`, checks `state` on the answer and trades the code for the
+tokens. On a host without a browser, `--no-browser` falls back on the device code.
+
+The tokens go in `~/.rmia/credentials.json` (mode 600) and are renewed on their own. The
+organization of the user, read from the ID token, goes in `~/.rmia/config.json`, and `login` ends
+by printing what `whoami` prints.
+
+### The context, ~/.rmia/config.json
+
+| Key | Written by |
+|---|---|
+| `region`, `platformUrl`, `issuer`, `apiUrl`, `clientId` | `rmia config init`, which the install script runs, with `--region` or for the default region |
+| `org` | `rmia login` |
+| `businessUnit` | `rmia set-bu <id or name>`, after checking it is one of the user's organization |
+
+A region `eu` is `https://eu.platform.rmia.io`, signed in at `eu.auth.rmia.io`, with its API at
+`eu.api.rmia.io`; without region, `platform.rmia.io`. The client id of each region is in
+`internal/config/context.go`. The file holds no secret.
+
+`create cluster`, `enable` and `disable` act in the business unit of the file. `--business-unit`
+or `--org` replace it for one command. Signing in to another organization drops the business unit,
+and `config init` keeps the organization and business unit only when the platform stays the same.
 
 ### rmia install k3s
 
@@ -175,7 +196,7 @@ their IP, which `node-external-ip` requires.
 
 | Where | Change |
 |---|---|
-| Zitadel | A native application with the device authorization grant, for the CLI |
+| Zitadel | One native application per region, authorization code with PKCE and device code, redirections `http://127.0.0.1:53682/cli/callback` and `http://localhost:53682/cli/callback` in development mode (`--callback-port` needs its own redirection) |
 | environment-service `POST /clusters` | Accept `kubeConfig` and `org` in the body schema (today only `name`, `provider`, `region`, `config`; Fastify drops the rest), check the memberships, set `rmia.io/org` and `rmia.io/business-unit` |
 | environment-service `GET /clusters` | Filter on the new keys. Today the list filters on `<organization>=yes` and `<region>=yes` (`label-builder.js`), while creation sets `project=<business unit>`: two conventions to retire together |
 | Existing clusters | Relabel them once with the new keys before the old ones are removed |

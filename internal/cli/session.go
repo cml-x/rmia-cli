@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/spf13/cobra"
 
@@ -9,32 +10,66 @@ import (
 	"github.com/cml-x/rmia-cli/internal/config"
 )
 
+const (
+	orgIDClaim   = "urn:zitadel:iam:user:resourceowner:id"
+	orgNameClaim = "urn:zitadel:iam:user:resourceowner:name"
+)
+
 func newLoginCommand(d Deps) *cobra.Command {
 	var issuer, apiURL, clientID string
+	var noBrowser bool
+	var port int
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Sign in to RMIA Platform from a browser",
-		Args:  cobra.NoArgs,
+		Short: "Sign in to RMIA Platform from your browser",
+		Long: `Opens the sign-in page of the platform in your browser, as the console does (authorization
+code with PKCE). Once you are signed in, rmia keeps your session in ~/.rmia/credentials.json and
+your organization in ~/.rmia/config.json, then prints who you are.
+
+The region comes from ~/.rmia/config.json, written by the install script (--region). On a host
+without a browser, --no-browser shows a code to confirm from another device.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			profile := config.Profile{
-				Issuer:   config.FirstOf(issuer, d.Getenv("RMIA_ISSUER"), config.DefaultIssuer),
-				APIURL:   config.FirstOf(apiURL, d.Getenv("RMIA_API_URL"), config.DefaultAPIURL),
-				ClientID: config.FirstOf(clientID, d.Getenv("RMIA_CLIENT_ID"), config.DefaultClientID),
+			c, err := d.Context.Load()
+			if err != nil {
+				return err
 			}
-			creds, err := d.Auth.Login(cmd.Context(), profile)
+			c.Issuer = config.FirstOf(issuer, c.Issuer)
+			c.APIURL = config.FirstOf(apiURL, c.APIURL)
+			c.ClientID = config.FirstOf(clientID, c.ClientID)
+
+			var a Authenticator = d.DeviceAuth
+			if !noBrowser {
+				a = d.BrowserAuth(port)
+			}
+			creds, err := a.Login(cmd.Context(), c.Profile())
 			if err != nil {
 				return err
 			}
 			if err := d.Credentials.Save(creds); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Signed in as %s on %s\n", userOf(creds), creds.Profile.APIURL)
+			claims, _ := auth.Claims(creds.IDToken)
+			if org := claim(claims, orgIDClaim); org != "" {
+				// A business unit belongs to one organization: another organization drops it.
+				if c.Org != nil && c.Org.ID != org {
+					c.BusinessUnit = nil
+				}
+				c.Org = &config.Named{ID: org, Name: claim(claims, orgNameClaim)}
+			}
+			if err := d.Context.Save(c); err != nil {
+				return err
+			}
+			printWhoami(cmd.OutOrStdout(), creds, c)
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&issuer, "issuer", "", "sign-in address of the platform (RMIA_ISSUER)")
-	cmd.Flags().StringVar(&apiURL, "api-url", "", "API address of the platform (RMIA_API_URL)")
-	cmd.Flags().StringVar(&clientID, "client-id", "", "client id of the CLI in the sign-in service (RMIA_CLIENT_ID)")
+	fl := cmd.Flags()
+	fl.BoolVar(&noBrowser, "no-browser", false, "sign in with a code confirmed from another device")
+	fl.IntVar(&port, "callback-port", config.CallbackPort, "local port the browser comes back to, as registered in the sign-in service")
+	fl.StringVar(&issuer, "issuer", "", "sign-in service, instead of the one of config.json")
+	fl.StringVar(&apiURL, "api-url", "", "API of the platform, instead of the one of config.json")
+	fl.StringVar(&clientID, "client-id", "", "client id of the CLI, instead of the one of config.json")
 	return cmd
 }
 
@@ -56,27 +91,40 @@ func newLogoutCommand(d Deps) *cobra.Command {
 func newWhoamiCommand(d Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "whoami",
-		Short: "Print the signed-in user and organization",
+		Short: "Print the signed-in user, the region, the organization and the business unit",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			creds, err := d.Credentials.Load()
 			if err != nil {
 				return err
 			}
-			claims, _ := auth.Claims(creds.IDToken)
-			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "User          %s\n", userOf(creds))
-			fmt.Fprintf(out, "Organization  %s (%s)\n",
-				claim(claims, "urn:zitadel:iam:user:resourceowner:name"), claim(claims, "urn:zitadel:iam:user:resourceowner:id"))
-			fmt.Fprintf(out, "Platform      %s\n", creds.Profile.APIURL)
+			c, err := d.Context.Load()
+			if err != nil {
+				return err
+			}
+			printWhoami(cmd.OutOrStdout(), creds, c)
 			return nil
 		},
 	}
 }
 
-func userOf(creds auth.Credentials) string {
+func printWhoami(w io.Writer, creds auth.Credentials, c config.Context) {
 	claims, _ := auth.Claims(creds.IDToken)
-	return config.FirstOf(claim(claims, "email"), claim(claims, "preferred_username"), claim(claims, "sub"), "unknown user")
+	user := config.FirstOf(claim(claims, "email"), claim(claims, "preferred_username"), claim(claims, "sub"), "unknown user")
+	fmt.Fprintf(w, "User           %s\n", user)
+	fmt.Fprintf(w, "Region         %s (%s)\n", config.FirstOf(c.Region, "default"), c.PlatformURL)
+	fmt.Fprintf(w, "Organization   %s\n", named(c.Org, "unknown"))
+	fmt.Fprintf(w, "Business unit  %s\n", named(c.BusinessUnit, "none, choose one with rmia set-bu <business unit>"))
+}
+
+func named(n *config.Named, none string) string {
+	if n == nil {
+		return none
+	}
+	if n.Name == "" {
+		return n.ID
+	}
+	return fmt.Sprintf("%s (%s)", n.Name, n.ID)
 }
 
 func claim(claims map[string]any, name string) string {
