@@ -28,6 +28,7 @@ rmia enable otel --cluster paris-1 --business-unit <id>
 | `rmia login` | Device sign-in: the CLI shows a code, you confirm it in a browser. Tokens go in `~/.rmia/credentials.json` (mode 600) and are renewed on their own |
 | `rmia logout`, `rmia whoami` | Forget the session; print the user, the organization and the platform |
 | `rmia install k3s` | Checks the host, writes `/etc/rancher/k3s/config.yaml`, runs the official k3s script, allows the hub on port 6443 with ufw, waits for the node and writes a kubeconfig on the public address |
+| `rmia install private-link` | Installs your side of a private link from the file the console gives, WireGuard (key made and kept on the host) or IPsec (`--psk-file` for the shared key), and prints what to enter in the link |
 | `rmia add node` | Joins a host to the cluster of a k3s server as an agent, at the server's version, over WireGuard; opens the ports k3s needs between the two |
 | `rmia enable <addon>`, `rmia disable <addon>` | Add the cluster to an addon the platform has set up, such as `otel`, or remove it. The platform gives the settings and keeps the list of addons |
 | `rmia create cluster` | Registers the cluster with `--business-unit` (that business unit only) or `--org` (every business unit of the organization), one of the two. The kubeconfig comes from `--kubeconfig` or from the host over SSH |

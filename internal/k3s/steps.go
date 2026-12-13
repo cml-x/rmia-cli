@@ -1,14 +1,13 @@
 package k3s
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"strings"
 	"time"
 
+	"github.com/cml-x/rmia-cli/internal/host"
 	"github.com/cml-x/rmia-cli/internal/remote"
 )
 
@@ -21,14 +20,19 @@ type step struct {
 }
 
 func runSteps(ctx context.Context, log io.Writer, steps []step) error {
-	for _, s := range steps {
-		fmt.Fprintf(log, "> %s\n", s.name)
-		if err := s.run(ctx); err != nil {
-			return fmt.Errorf("%s: %w", strings.ToLower(s.name[:1])+s.name[1:], err)
-		}
+	named := make([]host.Step, len(steps))
+	for i, s := range steps {
+		named[i] = host.Step{Name: s.name, Run: s.run}
 	}
-	return nil
+	return host.Run(ctx, log, named)
 }
+
+// The ports k3s lists between its nodes.
+var (
+	apiPort       = host.Port{Port: "6443", Proto: "tcp"}
+	kubeletPort   = host.Port{Port: "10250", Proto: "tcp"}
+	wireguardPort = host.Port{Port: "51820:51821", Proto: "udp"}
+)
 
 // checkHost prints the facts of a Linux host and refuses another system.
 func checkHost(ctx context.Context, r remote.Runner, log io.Writer) error {
@@ -57,44 +61,6 @@ func downloadScript(ctx context.Context, r remote.Runner, log io.Writer) error {
 		fmt.Fprintf(log, "  sha256 %s\n", sum[0])
 	}
 	return nil
-}
-
-// A port rule of ufw: a TCP port, or a UDP range such as 51820:51821.
-type portRule struct {
-	port, proto string
-}
-
-var (
-	apiPort       = portRule{"6443", "tcp"}
-	kubeletPort   = portRule{"10250", "tcp"}
-	wireguardPort = portRule{"51820:51821", "udp"}
-)
-
-// allowFrom lets each address into the ports. The rules are stored even while ufw is inactive, so
-// that they hold once it is turned on; a host without ufw is left as it is.
-func allowFrom(ctx context.Context, r remote.Runner, addresses []string, ports ...portRule) error {
-	var script bytes.Buffer
-	script.WriteString("command -v ufw >/dev/null || exit 0\n")
-	for _, address := range addresses {
-		if err := checkAddress(address); err != nil {
-			return err
-		}
-		for _, p := range ports {
-			fmt.Fprintf(&script, "ufw allow from %s to any port %s proto %s >/dev/null\n", remote.Quote(address), p.port, p.proto)
-		}
-	}
-	_, err := r.Run(ctx, "sh -s", &script)
-	return err
-}
-
-func checkAddress(value string) error {
-	if net.ParseIP(value) != nil {
-		return nil
-	}
-	if _, _, err := net.ParseCIDR(value); err == nil {
-		return nil
-	}
-	return fmt.Errorf("%q is neither an address nor a CIDR", value)
 }
 
 func hostname(ctx context.Context, r remote.Runner) (string, error) {

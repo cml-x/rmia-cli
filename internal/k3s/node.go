@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cml-x/rmia-cli/internal/host"
 	"github.com/cml-x/rmia-cli/internal/remote"
 )
 
@@ -38,7 +39,7 @@ type Joiner struct {
 // Join runs the steps and returns the name of the new node.
 func (j Joiner) Join(ctx context.Context, o JoinOptions) (string, error) {
 	for _, address := range []string{o.ServerAddress, o.AgentAddress} {
-		if err := checkAddress(address); err != nil {
+		if err := host.CheckAddress(address); err != nil {
 			return "", err
 		}
 	}
@@ -79,10 +80,10 @@ func (j Joiner) Join(ctx context.Context, o JoinOptions) (string, error) {
 			return nil
 		}},
 		{"Opening the ports between the two", func(ctx context.Context) error {
-			if err := allowFrom(ctx, j.Server, []string{o.AgentAddress}, apiPort, kubeletPort, wireguardPort); err != nil {
+			if err := host.AllowFrom(ctx, j.Server, []string{o.AgentAddress}, apiPort, kubeletPort, wireguardPort); err != nil {
 				return err
 			}
-			return allowFrom(ctx, j.Agent, []string{o.ServerAddress}, kubeletPort, wireguardPort)
+			return host.AllowFrom(ctx, j.Agent, []string{o.ServerAddress}, kubeletPort, wireguardPort)
 		}},
 		{"Checking that the new node reaches the server", func(ctx context.Context) error {
 			return j.reachAPI(ctx, o.ServerAddress)

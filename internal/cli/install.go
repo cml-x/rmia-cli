@@ -16,9 +16,9 @@ import (
 func newInstallCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Install k3s and the services of the platform on your servers",
+		Short: "Install k3s, or your side of a private link, on your servers",
 	}
-	cmd.AddCommand(newInstallK3sCommand(d))
+	cmd.AddCommand(newInstallK3sCommand(d), newInstallPrivateLinkCommand(d))
 	return cmd
 }
 

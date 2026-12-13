@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/cml-x/rmia-cli/internal/host"
 	"github.com/cml-x/rmia-cli/internal/remote"
 )
 
@@ -79,5 +80,5 @@ func (i Installer) openAPI(ctx context.Context, cidrs []string) error {
 		fmt.Fprintln(i.Log, "  no --hub-cidr: the firewall is left as it is")
 		return nil
 	}
-	return allowFrom(ctx, i.Runner, cidrs, apiPort)
+	return host.AllowFrom(ctx, i.Runner, cidrs, apiPort)
 }

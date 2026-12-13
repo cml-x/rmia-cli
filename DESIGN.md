@@ -4,7 +4,7 @@
 Platform under an organization and a business unit. It replaces, for clients, what the operations
 team does today with `vela cluster join` and the scripts of `onprime-infra/k3s-platform`.
 
-The skeleton (`login`, `logout`, `whoami`, `install k3s`, `create cluster`, `add node`, `enable`, `disable`) is written; the rest of
+The skeleton (`login`, `logout`, `whoami`, `install k3s`, `create cluster`, `add node`, `enable`, `disable`, `install private-link`) is written; the rest of
 this page is still to build.
 
 ## Decisions taken
@@ -34,6 +34,7 @@ rmia login | logout | whoami
 rmia install k3s           --host --user --ssh-key [--k3s-version | --channel] [--traefik] [--servicelb]
                            [--tls-san] [--node-label] [--hub-cidr] [--kubeconfig-out]
 rmia install private-link  --host --user --ssh-key --file <environment>-<link>-wireguard.conf|-ipsec.conf
+                           [--psk-file] [--name]
 rmia create cluster        --name (--org | --business-unit) (--kubeconfig | --host --user --ssh-key)
                            [--provider] [--region] [--endpoint]
 rmia add node              --server-host --host --user --ssh-key [--node-label]
@@ -93,10 +94,35 @@ decide.
 
 ### rmia install private-link
 
-Installs the client side of a private link from the file the console gives (**Download the file**).
-It enables `wireguard-tools` and `wg-quick@<name>` enabled at boot for a WireGuard file, `strongswan-swanctl`
-with the file in `/etc/swanctl/conf.d/` and `swanctl --load-all` for an IPsec file. It then checks
-the handshake (`wg show`) or the SA (`swanctl --list-sas`).
+Installs the client side of a private link from the file the console gives (**Download the file**,
+written by `environments-manager/app/lib/private-link-setup.ts`). The file names the link and its
+environment in its first line, and leaves the secrets to fill. The environment opens the tunnel,
+so this side sets no endpoint and waits.
+
+A WireGuard file is installed in five steps.
+
+1. `wireguard-tools` is installed with apt, dnf or yum when `wg` is missing.
+2. The private key is made on the host with `wg genkey`, once, in `/etc/wireguard/<name>.key`, and
+   put in `/etc/wireguard/<name>.conf`. It never leaves the host, and a second run keeps it, so the
+   public key entered in the console stays right. `<name>` is the link's name cut to the 15
+   characters of an interface, or `--name`.
+3. ufw opens the `ListenPort` of the file in UDP.
+4. `wg-quick@<name>` is enabled at boot, and restarted only when the file changed.
+5. The command prints the public key and the address of the host, to enter in the link.
+
+An IPsec file is installed with strongSwan (`strongswan-swanctl` and `charon-systemd`, or
+`strongswan`). The shared key agreed with the environment comes from a local file (`--psk-file`),
+goes in the `secrets` section in the `0s` (base64) form and reaches the host through standard input
+only. The file lands in `/etc/swanctl/conf.d/<name>.conf` (mode 600), ufw opens UDP 500 and 4500,
+the service is enabled and `swanctl --load-all` loads the connection.
+
+Any other value the console left to fill, such as `<identity of the remote side>`, stops the command:
+it is completed in the link, then the file is downloaded again. The state of the tunnel is read at
+the end (`wg show <name> latest-handshakes`, `swanctl --list-sas`); a tunnel not yet open is not an
+error, since the environment connects once the console has the answers.
+
+The host here is the end of the tunnel. Reaching other machines of the client's network through it
+(IP forwarding, routes) is left to the client's network team.
 
 ### rmia create cluster
 
@@ -164,7 +190,7 @@ their IP, which `node-external-ip` requires.
 2. CLI skeleton, `login`, `install k3s`, `create cluster`, tested on a k3s in a VM.
 3. `add node` (done).
 4. `enable` and `disable` (done), then settings per cluster in the otel-collector addon.
-5. `install private-link`.
+5. `install private-link` (done).
 
 ## Release
 
