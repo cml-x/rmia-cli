@@ -6,10 +6,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cml-x/rmia-cli/internal/remote"
 )
 
 // fakeHost answers each command from the first rule whose fragment the command holds.
 type fakeHost struct {
+	fail     string // a command holding this fragment ends with status 1
 	rules    [][2]string
 	commands []string
 	stdins   []string
@@ -23,6 +26,9 @@ func (h *fakeHost) Run(_ context.Context, command string, stdin io.Reader) ([]by
 		in = string(b)
 	}
 	h.stdins = append(h.stdins, in)
+	if h.fail != "" && strings.Contains(command, h.fail) {
+		return nil, &remote.CommandError{ExitStatus: 1, Stderr: "not found"}
+	}
 	for _, r := range h.rules {
 		if strings.Contains(command, r[0]) {
 			return []byte(r[1]), nil
@@ -42,7 +48,7 @@ func (h *fakeHost) ran(fragment string) (int, string) {
 
 func linuxHost() *fakeHost {
 	return &fakeHost{rules: [][2]string{
-		{"uname -s", "Linux\nx86_64\nUbuntu 24.04 LTS\n4\n7.7Gi\n60G\n"},
+		{"uname -s", "Linux\nx86_64\nUbuntu 24.04 LTS\n4\n7.7Gi\n60G\nparis-1\n"},
 		{"sha256sum", "abc123  /var/tmp/rmia-k3s-install.sh\n"},
 		{"k3s kubectl get node", "True"},
 		{"cat '/etc/rancher/k3s/k3s.yaml'", "kubeconfig"},
@@ -82,7 +88,7 @@ func TestInstallRunsTheStepsInOrder(t *testing.T) {
 }
 
 func TestInstallRefusesAHostThatIsNotLinux(t *testing.T) {
-	host := &fakeHost{rules: [][2]string{{"uname -s", "Darwin\narm64\n\n8\n16Gi\n100G\n"}}}
+	host := &fakeHost{rules: [][2]string{{"uname -s", "Darwin\narm64\n\n8\n16Gi\n100G\nmac\n"}}}
 	_, err := Installer{Runner: host, Log: io.Discard}.Install(context.Background(), InstallOptions{})
 	if err == nil || !strings.Contains(err.Error(), "Darwin") {
 		t.Fatalf("err = %v", err)

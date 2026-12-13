@@ -4,7 +4,7 @@
 Platform under an organization and a business unit. It replaces, for clients, what the operations
 team does today with `vela cluster join` and the scripts of `onprime-infra/k3s-platform`.
 
-The skeleton (`login`, `logout`, `whoami`, `install k3s`, `create cluster`, `enable`, `disable`) is written; the rest of
+The skeleton (`login`, `logout`, `whoami`, `install k3s`, `create cluster`, `add node`, `enable`, `disable`) is written; the rest of
 this page is still to build.
 
 ## Decisions taken
@@ -122,10 +122,28 @@ clusters, those of its organization and the shared ones.
 
 ### rmia add node
 
-Reads `/var/lib/rancher/k3s/server/node-token` on the server over SSH, installs k3s as an agent on
-the new host with `K3S_URL` and `K3S_TOKEN`, opens the ports between the two (6443 to the server,
-10250 and 51820-51821/udp both ways), and labels the node. Nodes that only have public addresses
-run flannel over WireGuard (`flannel-backend: wireguard-native`), as `add-node.sh` does.
+The command follows `add-node.sh` and the k3s documentation (requirements, network options,
+configuration) in seven steps.
+
+1. Checks both hosts. The server must run k3s; the new node must not have the server's hostname,
+   since k3s names a node after its host.
+2. Loads the WireGuard kernel module on both, which the WireGuard backend of flannel needs on
+   every node before it is turned on.
+3. Opens the ports k3s lists, with ufw where it is installed. That is 6443/tcp from the agent to
+   the server, 10250/tcp and 51820-51821/udp both ways.
+4. Checks that the agent reaches `https://<server>:6443/cacerts`, the first request of a joining node.
+5. Writes `/etc/rancher/k3s/config.yaml.d/10-nodes.yaml` on the server (`node-external-ip`,
+   `flannel-backend: wireguard-native`, `flannel-external-ip: true`). Flannel options are set on
+   servers only. Writing it the first time restarts k3s on the server once.
+6. Installs the agent with the official script, at the k3s version of the server (servers are
+   upgraded before agents), with `K3S_URL`, `--node-external-ip` and `K3S_TOKEN`. The token is
+   read from `/var/lib/rancher/k3s/server/node-token` and passed on standard input, never on a
+   command line. An agent already running is kept.
+7. Waits for the node to be ready, then sets `--node-label` again with `kubectl label --overwrite`,
+   since labels given at installation apply only when the node registers.
+
+Server and agent are reached with the same `--user` and `--ssh-key`; host names are resolved to
+their IP, which `node-external-ip` requires.
 
 ## Changes outside the CLI
 
@@ -144,7 +162,7 @@ run flannel over WireGuard (`flannel-backend: wireguard-native`), as `add-node.s
 
 1. Backend: labels and body schema of `POST /clusters`, listing on the new keys, relabelling.
 2. CLI skeleton, `login`, `install k3s`, `create cluster`, tested on a k3s in a VM.
-3. `add node`.
+3. `add node` (done).
 4. `enable` and `disable` (done), then settings per cluster in the otel-collector addon.
 5. `install private-link`.
 

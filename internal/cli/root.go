@@ -22,6 +22,7 @@ func NewRootCommand(d Deps) *cobra.Command {
 		newWhoamiCommand(d),
 		newInstallCommand(d),
 		newCreateCommand(d),
+		newAddCommand(d),
 		newEnableCommand(d),
 		newDisableCommand(d),
 		newVersionCommand(d),
