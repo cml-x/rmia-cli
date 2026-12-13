@@ -1,0 +1,37 @@
+package platform
+
+import (
+	"context"
+	"net/http"
+)
+
+// ClusterRequest registers a cluster for a business unit, or for a whole organization when
+// BusinessUnit is empty. The platform sets the labels from what it checks of the user.
+type ClusterRequest struct {
+	Name         string `json:"name"`
+	Alias        string `json:"alias,omitempty"`
+	Description  string `json:"description,omitempty"`
+	KubeConfig   string `json:"kubeConfig"`
+	Org          string `json:"org,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Region       string `json:"region,omitempty"`
+	BusinessUnit string `json:"-"`
+}
+
+type Cluster struct {
+	Name         string            `json:"name"`
+	Alias        string            `json:"alias,omitempty"`
+	APIServerURL string            `json:"apiServerURL,omitempty"`
+	Status       string            `json:"status,omitempty"`
+	Labels       map[string]string `json:"labels,omitempty"`
+}
+
+func (c *Client) RegisterCluster(ctx context.Context, r ClusterRequest) (Cluster, error) {
+	header := http.Header{}
+	if r.BusinessUnit != "" {
+		header.Set("x-business-unit-id", r.BusinessUnit)
+	}
+	var cluster Cluster
+	err := c.do(ctx, http.MethodPost, "/cloud/v1/clusters", header, r, &cluster)
+	return cluster, err
+}

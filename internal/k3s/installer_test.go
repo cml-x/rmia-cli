@@ -1,0 +1,119 @@
+package k3s
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeHost answers each command from the first rule whose fragment the command holds.
+type fakeHost struct {
+	rules    [][2]string
+	commands []string
+	stdins   []string
+}
+
+func (h *fakeHost) Run(_ context.Context, command string, stdin io.Reader) ([]byte, error) {
+	h.commands = append(h.commands, command)
+	in := ""
+	if stdin != nil {
+		b, _ := io.ReadAll(stdin)
+		in = string(b)
+	}
+	h.stdins = append(h.stdins, in)
+	for _, r := range h.rules {
+		if strings.Contains(command, r[0]) {
+			return []byte(r[1]), nil
+		}
+	}
+	return nil, nil
+}
+
+func (h *fakeHost) ran(fragment string) (int, string) {
+	for i, c := range h.commands {
+		if strings.Contains(c, fragment) {
+			return i, h.stdins[i]
+		}
+	}
+	return -1, ""
+}
+
+func linuxHost() *fakeHost {
+	return &fakeHost{rules: [][2]string{
+		{"uname -s", "Linux\nx86_64\nUbuntu 24.04 LTS\n4\n7.7Gi\n60G\n"},
+		{"sha256sum", "abc123  /var/tmp/rmia-k3s-install.sh\n"},
+		{"k3s kubectl get node", "True"},
+		{"cat '/etc/rancher/k3s/k3s.yaml'", "kubeconfig"},
+	}}
+}
+
+func TestInstallRunsTheStepsInOrder(t *testing.T) {
+	host := linuxHost()
+	var log strings.Builder
+	got, err := Installer{Runner: host, Log: &log, Poll: time.Millisecond}.Install(context.Background(), InstallOptions{
+		Version:  "v1.33.1+k3s1",
+		HubCIDRs: []string{"203.0.113.10/32"},
+		Server:   ServerOptions{TLSSANs: []string{"198.51.100.7"}, ServiceLB: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "kubeconfig" {
+		t.Fatalf("kubeconfig = %q", got)
+	}
+
+	cfg, cfgIn := host.ran("/etc/rancher/k3s/config.yaml")
+	script, _ := host.ran("INSTALL_K3S_VERSION='v1.33.1+k3s1' sh /var/tmp/rmia-k3s-install.sh server")
+	fw, fwIn := host.ran("sh -s")
+	if cfg < 0 || script < 0 || fw < 0 || !(cfg < script && script < fw) {
+		t.Fatalf("steps out of order:\n%s", strings.Join(host.commands, "\n"))
+	}
+	if cfgIn != "disable:\n- traefik\ntls-san:\n- 198.51.100.7\n" {
+		t.Fatalf("config.yaml = %q", cfgIn)
+	}
+	if !strings.Contains(fwIn, "ufw allow from '203.0.113.10/32' to any port 6443 proto tcp") {
+		t.Fatalf("firewall script = %q", fwIn)
+	}
+	if !strings.Contains(log.String(), "sha256 abc123") || !strings.Contains(log.String(), "Ubuntu 24.04 LTS") {
+		t.Fatalf("log = %q", log.String())
+	}
+}
+
+func TestInstallRefusesAHostThatIsNotLinux(t *testing.T) {
+	host := &fakeHost{rules: [][2]string{{"uname -s", "Darwin\narm64\n\n8\n16Gi\n100G\n"}}}
+	_, err := Installer{Runner: host, Log: io.Discard}.Install(context.Background(), InstallOptions{})
+	if err == nil || !strings.Contains(err.Error(), "Darwin") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(host.commands) != 1 {
+		t.Fatalf("ran more than the check: %v", host.commands)
+	}
+}
+
+func TestInstallRefusesAnAddressThatIsNotOne(t *testing.T) {
+	_, err := Installer{Runner: linuxHost(), Log: io.Discard}.Install(context.Background(), InstallOptions{HubCIDRs: []string{"1.2.3.4; reboot"}})
+	if err == nil || !strings.Contains(err.Error(), "neither an address nor a CIDR") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInstallStopsWhenTheNodeIsNeverReady(t *testing.T) {
+	host := linuxHost()
+	host.rules[2] = [2]string{"k3s kubectl get node", "False"}
+	_, err := Installer{Runner: host, Log: io.Discard, Poll: time.Millisecond}.Install(context.Background(), InstallOptions{Wait: 20 * time.Millisecond})
+	if err == nil || !strings.Contains(err.Error(), "not ready") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestConfigKeepsTraefikAndDropsServiceLBOnRequest(t *testing.T) {
+	data, err := ServerOptions{Traefik: true, NodeLabels: []string{"rmia.io/role=edge"}}.ConfigYAML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "disable:\n- servicelb\nnode-label:\n- rmia.io/role=edge\n" {
+		t.Fatalf("config.yaml = %q", data)
+	}
+}

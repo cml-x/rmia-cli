@@ -1,0 +1,156 @@
+# rmia CLI, design
+
+`rmia` installs k3s on a client's servers, adds nodes to it, and registers the cluster with RMIA
+Platform under an organization and a business unit. It replaces, for clients, what the operations
+team does today with `vela cluster join` and the scripts of `onprime-infra/k3s-platform`.
+
+The skeleton (`login`, `logout`, `whoami`, `install k3s`, `create cluster`, `enable`, `disable`) is written; the rest of
+this page is still to build.
+
+## Decisions taken
+
+| Topic | Decision |
+|---|---|
+| Language, repository | Go (cobra), new repository `github.com/cml-x/rmia-cli`, one binary per OS |
+| Access to the hub | Through the API of the platform with the user's Zitadel token. The CLI never holds a kubeconfig of the hub |
+| Sign-in | `rmia login`, device authorization flow of Zitadel |
+| Labels of a cluster | Prefixed keys, `rmia.io/org` and `rmia.io/business-unit` |
+| Owner of a cluster | A business unit (`--business-unit`, its organization is deduced) or a whole organization (`--org` alone, every business unit of it sees the cluster). One of the two is required |
+| Reaching the client's API | Public address, port 6443 open to the hub only |
+| What `rmia install` installs | k3s and the client side of a private link, on the host |
+| Services of the platform | `rmia enable <addon>` and `rmia disable <addon>` add a cluster to an addon of the hub or remove it. `otel` first, other addons later |
+| Traefik | Option of the CLI |
+| `rmia add node` | Agents only |
+| Settings of an addon | Set by the platform when it sets the addon up; the CLI never sends any |
+| Shared clusters | `rmia.io/shared=true` offers a cluster of the platform to every business unit. The CLI cannot register one, and no business unit can change it |
+| Value of `rmia.io/org` | The Zitadel id of the organization, which never changes; its name goes in the annotation `rmia.io/org-name` |
+| `create cluster` and k3s | Separate commands. `create cluster` refuses a host without k3s and names the `rmia install k3s` command to run |
+| Release | GitHub releases with checksums, and an install script |
+
+## Commands
+
+```text
+rmia login | logout | whoami
+rmia install k3s           --host --user --ssh-key [--k3s-version | --channel] [--traefik] [--servicelb]
+                           [--tls-san] [--node-label] [--hub-cidr] [--kubeconfig-out]
+rmia install private-link  --host --user --ssh-key --file <environment>-<link>-wireguard.conf|-ipsec.conf
+rmia create cluster        --name (--org | --business-unit) (--kubeconfig | --host --user --ssh-key)
+                           [--provider] [--region] [--endpoint]
+rmia add node              --server-host --host --user --ssh-key [--node-label]
+rmia enable <addon>        --cluster (--org | --business-unit)
+rmia disable <addon>       --cluster (--org | --business-unit)
+```
+
+SSH uses a key only (`--ssh-key`, or the SSH agent), with `known_hosts` checked; a host that is
+not known is refused unless `--accept-new-host` is given. Every command can be run again and keeps
+what is in place, like the scripts it replaces.
+
+### rmia login
+
+The CLI runs the device authorization flow against the Zitadel issuer. It prints a code and a URL,
+the user approves in a browser, and the CLI stores the tokens in `~/.rmia/credentials.json` (mode 600) and
+refreshes them. `whoami` prints the user, the organizations and business units the token gives.
+
+### rmia install k3s
+
+1. Checks the host (OS, CPU, memory, free disk), as `install.sh` does.
+2. Downloads `https://get.k3s.io` to the host, prints its sha256, runs it with
+   `INSTALL_K3S_VERSION` or `INSTALL_K3S_CHANNEL`.
+3. Writes `/etc/rancher/k3s/config.yaml` from the options: `tls-san` (the public address, always),
+   `disable: [traefik]` unless `--traefik`, `disable: [servicelb]` with `--servicelb=false`,
+   `node-label`.
+4. Opens 6443 to the addresses of the hub only (`--hub-cidr`, default given by the API) with ufw
+   when it is active.
+5. Waits for the node to be `Ready`, writes a kubeconfig whose server is the public address
+   (`--kubeconfig-out`, default `~/.rmia/clusters/<host>.yaml`).
+
+Traefik is kept off by default on a client cluster, so that the gateways of the platform take ports
+80 and 443 through ServiceLB (see `onprime-infra/k3s-client/README.md`).
+
+### rmia enable and rmia disable
+
+A KubeVela addon is enabled once on the hub, with the list of clusters it is deployed to (its
+argument `clusters`). `rmia enable otel --cluster paris-1` adds the cluster to that list and
+`rmia disable` removes it; neither turns the addon on or off for the other clusters.
+
+The CLI calls `POST /cloud/v1/clusters/<cluster>/addons/<addon>/enable` (or `disable`) of the
+environment service, with the business unit or the organization as for `create cluster`. The
+service:
+
+1. finds the addon in its catalog (`src/constants/cluster-addons.js`, `otel` → `otel-collector`).
+   A new addon is one more entry there; the CLI does not change;
+2. checks that the cluster belongs to the business unit, or carries the id of the organization;
+3. reads the status of the addon in VelaUX. An addon the platform has not set up is refused (409);
+4. updates it with its own arguments, the new list of clusters and the installed version, so that
+   a client never upgrades the addon of everyone. An empty list means every cluster to KubeVela:
+   removing the last cluster disables the addon instead.
+
+The arguments of an addon are the same for every cluster it runs on. For `otel-collector` today,
+that is one OpenObserve organization and one account (`openobserveOrg`, `openobserveAuth`): the
+telemetry of every client would land in the same place. Sending each organization's telemetry to
+its own OpenObserve organization needs the addon to take settings per cluster, which is still to
+decide.
+
+### rmia install private-link
+
+Installs the client side of a private link from the file the console gives (**Download the file**).
+It enables `wireguard-tools` and `wg-quick@<name>` enabled at boot for a WireGuard file, `strongswan-swanctl`
+with the file in `/etc/swanctl/conf.d/` and `swanctl --load-all` for an IPsec file. It then checks
+the handshake (`wg show`) or the SA (`swanctl --list-sas`).
+
+### rmia create cluster
+
+The command follows `vela cluster join` without running it. The join stays on the hub, where VelaUX
+does it (`joinClusterByKubeConfigString`).
+
+1. Reads the kubeconfig (`--kubeconfig`, or `/etc/rancher/k3s/k3s.yaml` over SSH), replaces
+   `127.0.0.1` with the public address (`--endpoint`, default the host), renames the context, and
+   validates it as `LoadKubeClusterConfigFromFile` does (one cluster, one user). The CLI does not
+   try the server: port 6443 is open to the hub only, so the hub's join is the test.
+   A host without k3s is refused, with the `rmia install k3s` command to run.
+2. Calls `POST /cloud/v1/clusters` of the environment service with the body
+   `{ name, provider, region, kubeConfig, org }`, and the header `x-business-unit-id` when
+   `--business-unit` is given.
+3. For a business unit, the backend checks that the user may edit it, finds its organization in
+   OpenFGA and sets `rmia.io/org` and `rmia.io/business-unit`. For an organization alone, it checks
+   that the user is an admin of it and sets `rmia.io/org` only. It then passes the request to VelaUX.
+4. Prints the cluster, its endpoint and its labels.
+
+The labels are set by the backend from what it has checked. `--org` and `--business-unit` choose
+among the user's memberships; they are never trusted as given. A business unit sees its own
+clusters, those of its organization and the shared ones.
+
+### rmia add node
+
+Reads `/var/lib/rancher/k3s/server/node-token` on the server over SSH, installs k3s as an agent on
+the new host with `K3S_URL` and `K3S_TOKEN`, opens the ports between the two (6443 to the server,
+10250 and 51820-51821/udp both ways), and labels the node. Nodes that only have public addresses
+run flannel over WireGuard (`flannel-backend: wireguard-native`), as `add-node.sh` does.
+
+## Changes outside the CLI
+
+| Where | Change |
+|---|---|
+| Zitadel | A native application with the device authorization grant, for the CLI |
+| environment-service `POST /clusters` | Accept `kubeConfig` and `org` in the body schema (today only `name`, `provider`, `region`, `config`; Fastify drops the rest), check the memberships, set `rmia.io/org` and `rmia.io/business-unit` |
+| environment-service `GET /clusters` | Filter on the new keys. Today the list filters on `<organization>=yes` and `<region>=yes` (`label-builder.js`), while creation sets `project=<business unit>`: two conventions to retire together |
+| Existing clusters | Relabel them once with the new keys before the old ones are removed |
+| environment-service, addons | `POST /clusters/:id/addons/:addon/enable` and `/disable`, with the catalog of addons a client may use (done) |
+| otel-collector addon | Settings per cluster, so that each organization's telemetry goes to its own OpenObserve organization |
+| A new route or setting | Addresses of the hub to allow on port 6443 |
+| environments-manager | Read the new keys wherever it shows or filters clusters |
+
+## Order of work
+
+1. Backend: labels and body schema of `POST /clusters`, listing on the new keys, relabelling.
+2. CLI skeleton, `login`, `install k3s`, `create cluster`, tested on a k3s in a VM.
+3. `add node`.
+4. `enable` and `disable` (done), then settings per cluster in the otel-collector addon.
+5. `install private-link`.
+
+## Release
+
+GoReleaser builds the binaries for Linux, macOS and Windows (amd64, arm64) at each tag and
+publishes them as GitHub releases with a checksums file. An install script,
+`curl -sfL https://github.com/cml-x/rmia-cli/releases/latest/download/install.sh | sh`, picks the
+binary of the machine, checks its sum and places it in `/usr/local/bin`.

@@ -1,0 +1,25 @@
+version: 2
+
+builds:
+  - main: ./cmd/rmia
+    binary: rmia
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+      - -X github.com/cml-x/rmia-cli/internal/config.DefaultClientID={{ .Env.RMIA_CLIENT_ID }}
+
+archives:
+  - name_template: "rmia_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  extra_files:
+    - glob: ./install.sh
