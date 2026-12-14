@@ -43,7 +43,15 @@ rmia enable otel --cluster paris-1
 | `rmia service`, `rmia link`, `rmia policy`, `rmia log` | Activate, apply, follow, recycle and delete the parts of an environment, as its pages in the console |
 | `rmia capacity` | List, enable and disable the capacities of a part, with the fields of their forms |
 | `rmia app` | Read the KubeVela application behind a part: state, components, resources, pods, endpoints, revisions, workflow, deployments |
+| `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply` |
+| `rmia api gateway\|upstream\|instance\|auth-gateway\|group` | The same commands for the objects of API Manager, with the policies the console adds on creation |
+| `rmia stream cluster\|user\|topic` | The same commands for RMIA Event Streams, refused while it is not active in the environment |
+| `rmia secret` | Templates, configurations and their distributions in Secret Manager. Values come from `--file` or `--stdin`, never from the command line; `distribute` sends a configuration to every target of the environment |
 | `rmia project` | List the projects and templates of the business unit, create a project and write its files here, fetch one, choose the Git source |
+| `rmia project push` | Sends the files of a folder that differ from the project in one commit, `-m` for its message; `--file` for some files only, `--delete` to remove those absent from the folder, `--dry-run` to list the changes first. A `.rmiaignore` at the top of the folder names the paths to leave out |
+| `rmia project init` | Creates a project from Blank Routes, named after the current folder unless a name is given, and writes its files in that folder, which must be empty |
+| `rmia project release` / `releases` | Publishes a release on a tag, given with `--tag` or computed with `--next patch\|minor\|major` as the editor suggests it; `--ref` names the branch or commit of a new tag. `releases` lists them |
+| `rmia project catalog` | Reads the catalog of the integration editor: runtimes and versions of Camel, components, kamelets and processors searched as in the editor, and the properties of one of them. Files kept in `~/.rmia/catalog` |
 
 SSH takes a key only, from `--ssh-key` or the SSH agent, and checks `~/.ssh/known_hosts`. A host
 that is not listed there is refused until you check its key and run again with `--accept-new-host`.

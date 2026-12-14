@@ -1,0 +1,193 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cml-x/rmia-cli/internal/config"
+)
+
+func inProd() *memContext {
+	ctx := inBusinessUnit(&config.Named{ID: "nabc", Name: "production"})
+	ctx.c.PlatformURL = "https://eu.platform.rmia.io"
+	return ctx
+}
+
+const integrationStates = `{"environment":"nabc","total":2,"applications":[
+  {"name":"a1","alias":"orders","label":"Running","signal":"green","components":[{"name":"orders","type":"integration"}]},
+  {"name":"a2","alias":"billing","label":"Deployment failed","signal":"red","components":[{"name":"billing","type":"integration"}]}
+]}`
+
+func TestIntegrationCreateSendsTheRoutesInlineThenApplies(t *testing.T) {
+	dir := t.TempDir()
+	routes := filepath.Join(dir, "orders.yaml")
+	if err := os.WriteFile(routes, []byte("- from:\n    uri: timer:tick\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	api := &fakeAPI{answers: map[string]string{
+		"GET /cloud/v1/environments":                        envList,
+		"POST /platform/v1/integrations/create":             `{"environment":"nabc","application":"a9","component":"orders"}`,
+		"POST /platform/v1/integrations/a9/envs/nabc/apply": `{"workflow":"workflow-nabc"}`,
+	}}
+	out, err := runWith(t, depsWith(inProd(), api), "integration", "create", "orders", "--routes", routes, "--apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := api.last("POST")
+	for _, call := range api.calls {
+		if call.path == "/platform/v1/integrations/create" {
+			create = call
+		}
+	}
+	properties := create.body["properties"].(map[string]any)
+	sources := properties["sources"].([]any)
+	source := sources[0].(map[string]any)
+	if properties["mode"] != "inline" || source["name"] != "orders.yaml" || source["language"] != "yaml" || !strings.Contains(source["content"].(string), "timer:tick") {
+		t.Fatalf("properties = %+v", properties)
+	}
+	if create.body["envName"] != "nabc" || create.body["envAlias"] != "production" || create.body["name"] != "orders" {
+		t.Fatalf("body = %+v", create.body)
+	}
+	if !strings.Contains(out, "Applying a9 in nabc with workflow-nabc") {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestIntegrationCreateFromAProjectAtATag(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /cloud/v1/environments":                        envList,
+		"GET /assets/v1/repositories/bu-1/billing":          `{"data":{"name":"billing","clone_url":"https://git.example/bu-1/billing.git","default_branch":"main","owner":{"login":"bu-1"}}}`,
+		"GET /assets/v1/bu-1/repositories/billing/releases": `{"data":[{"tag_name":"v1.2.0"}]}`,
+	}}
+	if _, err := runWith(t, depsWith(inProd(), api), "integration", "create", "billing", "--project", "billing", "--ref", "v1.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	properties := api.last("POST").body["properties"].(map[string]any)
+	git := properties["git"].(map[string]any)
+	if properties["mode"] != "project" || git["tag"] != "v1.2.0" || git["url"] != "https://git.example/bu-1/billing.git" || git["branch"] != nil {
+		t.Fatalf("properties = %+v", properties)
+	}
+}
+
+func TestIntegrationCreateRefusesBothSources(t *testing.T) {
+	_, err := runWith(t, depsWith(inProd(), &fakeAPI{}), "integration", "create", "x", "--routes", "a.yaml", "--project", "p")
+	if err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestIntegrationApplyFindsItByItsAlias(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /platform/v1/integrations/envs/nabc/states":    integrationStates,
+		"POST /platform/v1/integrations/a2/envs/nabc/apply": `{"workflow":"workflow-nabc-billing"}`,
+	}}
+	if _, err := runWith(t, depsWith(inProd(), api), "integration", "apply", "billing", "--workflow", "component"); err != nil {
+		t.Fatal(err)
+	}
+	apply := api.last("POST")
+	if apply.path != "/platform/v1/integrations/a2/envs/nabc/apply" || apply.body["workflow"] != "component" || apply.body["force"] != false {
+		t.Fatalf("apply = %+v", apply)
+	}
+}
+
+func TestIntegrationUnknownNameSaysHowToList(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{"GET /platform/v1/integrations/envs/nabc/states": integrationStates}}
+	_, err := runWith(t, depsWith(inProd(), api), "integration", "recycle", "nope")
+	if err == nil || !strings.Contains(err.Error(), "rmia integration list") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestIntegrationDeleteGoesThroughTheGuardedRoute(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /platform/v1/integrations/envs/nabc/states": integrationStates,
+		"POST /platform/v1/integrations/a1/remove":       "!409 a1 is deployed in nabc. Recycle it from all environments first",
+	}}
+	_, err := runWith(t, depsWith(inProd(), api), "integration", "delete", "orders", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "Recycle it from all environments first") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestIntegrationStatusReadsTheViewOfTheConsole(t *testing.T) {
+	view := `{"kind":"integration","name":"orders","alias":"Orders","environment":"nabc","application":"a1","component":"orders",
+	  "state":{"label":"Running","signal":"green","detail":"Everything is deployed and ready."},"problems":[],
+	  "components":[{"name":"orders","type":"integration","label":"Healthy","signal":"green","capacities":["c-jvm"]}],
+	  "instances":[{"name":"orders-7d9","label":"Running","signal":"green","ready":"1/1","restarts":0,"node":"n1"}],
+	  "details":{"phase":"Running","runtime":"quarkus@3.8.1"},"page":"/runtime/integrations/a1/orders/overview?env=nabc"}`
+	api := &fakeAPI{answers: map[string]string{
+		"GET https://eu.platform.rmia.io/runtime/api/view?kind=integration&name=orders&env=nabc": view,
+	}}
+	out, err := runWith(t, depsWith(inProd(), api), "integration", "status", "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Running (green)", "runtime", "quarkus@3.8.1", "orders-7d9", "https://eu.platform.rmia.io/runtime/integrations/a1/orders/overview?env=nabc"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %q", want, out)
+		}
+	}
+}
+
+func TestStreamCreateNeedsEventStreams(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /cloud/v1/environments/nabc/services/event-streams": `{"service":"event-streams","configured":false,"state":"none"}`,
+	}}
+	_, err := runWith(t, depsWith(inProd(), api), "stream", "cluster", "create", "bus")
+	if err == nil || !strings.Contains(err.Error(), "Event Streams is not active in nabc") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestStreamTopicListKeepsThoseOfACluster(t *testing.T) {
+	api := &fakeAPI{}
+	if _, err := runWith(t, depsWith(inProd(), api), "stream", "topic", "list", "--cluster", "bus"); err != nil {
+		t.Fatal(err)
+	}
+	if got := api.calls[0].path; got != "/platform/v1/cms-topics/envs/nabc/states?labels=cms.camelx.io%2Fcluster%3Dbus" {
+		t.Fatalf("path = %s", got)
+	}
+}
+
+func TestCapacitySetGoesToTheComponentInTheEnvironment(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /platform/v1/api-gateways/envs/nabc/states":   `{"applications":[{"name":"g1","alias":"edge","components":[]}]}`,
+		"GET /platform/v1/api-gateways/g1/envs/nabc/state": `{"components":[{"name":"edge-security-policy","type":"security-policy"},{"name":"edge","type":"gateway"}]}`,
+	}}
+	if _, err := runWith(t, depsWith(inProd(), api), "api", "gateway", "capacity", "set", "edge", "proxy-resources", "--set", "cpu=500m"); err != nil {
+		t.Fatal(err)
+	}
+	set := api.last("PUT")
+	if set.path != "/platform/v1/api-gateways/g1/envs/nabc/components/edge/capacities/proxy-resources" || set.body["properties"].(map[string]any)["cpu"] != "500m" {
+		t.Fatalf("set = %+v", set)
+	}
+}
+
+func TestSecretDistributeNamesItAfterTheEnvironment(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /cloud/v1/environments":               envList,
+		"GET /secret/v1/project/configs/orders-db": `{"name":"orders-db","namespace":"bu-ns","template":{"name":"postgres-credentials"}}`,
+		"GET /cloud/v1/targets":                    `{"targets":[{"name":"ntgt","cluster":{"clusterName":"paris","namespace":"prod-ns"}},{"name":"other","cluster":{"clusterName":"x","namespace":"y"}}]}`,
+		"POST /secret/v1/project/distributions":    `{"distributions":["d0123"]}`,
+	}}
+	if _, err := runWith(t, depsWith(inProd(), api), "secret", "distribute", "orders-db"); err != nil {
+		t.Fatal(err)
+	}
+	post := api.last("POST")
+	targets := post.body["targets"].([]any)
+	if post.body["name"] != "nabc" || len(targets) != 1 || targets[0].(map[string]any)["clusterName"] != "paris" {
+		t.Fatalf("post = %+v", post)
+	}
+}
+
+func TestSecretCreateTakesNoValueFromTheCommandLine(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /secret/v1/config_templates/postgres-credentials": `{"name":"postgres-credentials","namespace":"vela-system","sensitive":true}`,
+	}}
+	_, err := runWith(t, depsWith(inProd(), api), "secret", "create", "postgres-credentials", "orders-db")
+	if err == nil || !strings.Contains(err.Error(), "--file or --stdin") {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -68,7 +68,12 @@ func (c *Client) send(ctx context.Context, method, path string, header http.Head
 		}
 		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, body)
+	address := strings.TrimRight(c.BaseURL, "/") + path
+	// A page of the console, such as <console>/runtime/api/view, is reached by its full address.
+	if strings.HasPrefix(path, "https://") || strings.HasPrefix(path, "http://") {
+		address = path
+	}
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return nil, nil, err
 	}

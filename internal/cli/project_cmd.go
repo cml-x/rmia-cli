@@ -172,8 +172,9 @@ files are written in a folder of the current directory, ready to be changed.`,
   rmia project list`,
 	}
 	cmd.AddCommand(
-		newProjectListCommand(d), newProjectTemplatesCommand(d), newProjectCreateCommand(d),
-		newProjectFetchCommand(d), newProjectDeleteCommand(d), newGitSourceCommand(d),
+		newProjectListCommand(d), newProjectTemplatesCommand(d), newProjectCreateCommand(d), newProjectInitCommand(d),
+		newProjectFetchCommand(d), newProjectPushCommand(d), newProjectReleaseCommand(d), newProjectReleasesCommand(d),
+		newProjectCatalogCommand(d), newProjectDeleteCommand(d), newGitSourceCommand(d),
 	)
 	return cmd
 }
@@ -361,7 +362,8 @@ Provider, as in the console.
 Needs:    rmia login; rmia set-bu or --business-unit.
 Writes:   the project in the Git source; its files in the folder, without --no-fetch.
 Prints:   the project, then the folder its files are in.
-Again:    refused: the name is taken. Get its files with rmia project fetch <name>.`,
+Again:    refused: the name is taken. Get its files with rmia project fetch <name>.
+Next:     change the files, then rmia project push.`,
 		Example: `  rmia project create orders --template camelx.io/kafka-to-http
   rmia project create billing --template camelx.io/blank --dir ./billing-routes
   rmia project create sandbox --no-fetch`,
@@ -452,7 +454,8 @@ func newProjectFetchCommand(d Deps) *cobra.Command {
 Needs:    rmia login; rmia set-bu or --business-unit.
 Writes:   the files of the project in the folder.
 Prints:   how many files were written, and where.
-Again:    refused while the folder holds files: remove it, or give another --dir.`,
+Again:    refused while the folder holds files: remove it, or give another --dir.
+Next:     change the files, then rmia project push.`,
 		Example: `  rmia project fetch orders
   rmia project fetch orders --ref release-1.2 --dir ./orders-1.2`,
 		Args: cobra.ExactArgs(1),

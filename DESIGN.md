@@ -53,7 +53,18 @@ rmia log flow list | create --destination | delete <name>
 rmia capacity list | show | enable | disable   <kind>/<name> [<capacity>]
 rmia app show | components | resources | resource | instances | instance | endpoints
          | revisions | workflow | deployments | deployment   <kind>/<name> [...]
+rmia integration|group list | status <name> | create <name> | set | apply | recycle | delete --yes
+rmia integration create <name> --routes <file>... | --project <p> --ref <tag|branch> [--apply] [--wait]
+rmia integration capacity set|reset <name> <capacity>; rmia group bind|unbind <group> <component>
+rmia api gateway|upstream|instance|auth-gateway|group <same commands>
+rmia stream cluster|user|topic <same commands> [--cluster]
+rmia secret templates | template <t> | list | show | reveal | create <t> <name> --file|--stdin | set | delete --yes
+rmia secret distribute | undistribute <name> [--env]; rmia secret distributions [<name>]
 rmia project list | templates | create <name> [--template] [--no-fetch] | fetch <name> | delete <name> --yes
+rmia project push [<folder>] -m [--project] [--branch] [--file]... [--delete] [--dry-run]
+rmia project init [<name>] [--dir] [--description]
+rmia project release <project> --tag | --next patch|minor|major [--notes | --notes-file] [--ref] | releases <project>
+rmia project catalog runtimes | list [--kind] [--query] [--tag]... [--provider]... | show <name> [--kind]
 rmia project git-source show | set --provider
 ```
 
@@ -79,6 +90,10 @@ from applications-manager (`application-status.ts`, `components-page.ts`, `pod-r
 `rmia project` talks to the project service (`/assets/v1`) as the Projects pages do. The files
 of a project come from `GET /assets/v1/repositories/<bu>/<repo>/archive`, a zip the Git provider
 makes, extracted without its top folder into a folder that must be absent or empty.
+`rmia project push` reads the tree of the branch with `GET .../contents`, one call per folder,
+compares the Git blob SHA-1 of each local file with the `sha` the provider gives, and sends the
+differences in one commit, `POST /assets/v1/<bu>/repositories/<repo>/contents`. Each update and
+deletion carries the sha it was compared with, so a project changed in between is refused.
 
 SSH uses a key only (`--ssh-key`, or the SSH agent), with `known_hosts` checked; a host that is
 not known is refused unless `--accept-new-host` is given. Every command can be run again and keeps
