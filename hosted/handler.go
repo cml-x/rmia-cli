@@ -53,6 +53,7 @@ const (
 	metadataName  = "oauth-protected-resource"
 	metadataPath  = wellKnown + metadataName + Path
 	healthPath    = Path + "/healthz"
+	iconPath      = Path + "/icon.svg"
 	verifiedFor   = time.Minute
 	settingsReads = 30 * time.Second
 )
@@ -115,6 +116,7 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		served.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /{$}", welcome)
+	mux.HandleFunc("GET "+iconPath, showIcon)
 	mux.HandleFunc(healthPath, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
 	})

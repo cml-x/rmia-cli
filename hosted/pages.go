@@ -2,6 +2,7 @@ package hosted
 
 import (
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,6 +17,7 @@ var page = template.Must(template.New("page").Parse(`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/svg+xml" href="` + iconPath + `">
 <title>{{.Title}}</title>
 <style>
 :root { --ground: #e0e0e0; --card: #ffffff; --ink: #161616; --soft: #525252; --faint: #6f6f6f; --field: #f4f4f4; --edge: #8d8d8d; --hover: #e8e8e8; --blue: #0f62fe; --mark: #0f62fe; --focus: #0f62fe; }
@@ -241,7 +243,7 @@ func (t words) origin(redirect string) string {
 }
 
 func show(w http.ResponseWriter, status int, p pageOf, formTo string) {
-	policy := "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+	policy := "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'"
 	if formTo != "" {
 		policy += "; form-action " + formTo
 	}
@@ -274,4 +276,16 @@ func home(endpoint, platform string) http.HandlerFunc {
 		p.Link, p.LinkText = platform, t.console
 		show(w, http.StatusOK, p, "")
 	}
+}
+
+// The mark of the platform, as the console shows it in a browser tab.
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" role="img" aria-label="RMIA">
+  <rect width="64" height="64" fill="#0F62FE"/><polygon fill="#FFFFFF" points="12.56,14.72 18.32,14.72 26.96,32 18.32,49.28 12.56,49.28 21.2,32"/><polygon fill="#FFFFFF" points="51.44,14.72 45.68,14.72 37.04,32 45.68,49.28 51.44,49.28 42.8,32"/><rect fill="#FFFFFF" x="28.4" y="28.4" width="7.2" height="7.2"/>
+</svg>
+`
+
+func showIcon(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = io.WriteString(w, icon)
 }

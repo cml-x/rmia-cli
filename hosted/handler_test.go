@@ -498,10 +498,36 @@ func TestThePagesTakeTheThemeChosenOnTheSignInPages(t *testing.T) {
 	}
 }
 
+func TestThePagesCarryTheIconOfThePlatform(t *testing.T) {
+	p := newPlatform(t)
+	server := brokered(t, p)
+	resp, err := http.Get(server.URL + iconPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.Header.Get("Content-Type") != "image/svg+xml" || !strings.Contains(string(drawn), "#0F62FE") {
+		t.Errorf("the icon is served as %q", resp.Header.Get("Content-Type"))
+	}
+	resp, err = http.Get(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(shown), `<link rel="icon" type="image/svg+xml" href="`+iconPath+`">`) {
+		t.Error("the page names no icon")
+	}
+	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "img-src 'self'") {
+		t.Error("the page may not load its icon")
+	}
+}
+
 func TestEveryAddressOfTheServerIsUnderItsPath(t *testing.T) {
 	p := newPlatform(t)
 	server := brokered(t, p)
-	for _, address := range []string{metadataPath, Path + wellKnown + metadataName, authorizationServerPath, Path + wellKnown + authorizationServerName, healthPath} {
+	for _, address := range []string{metadataPath, Path + wellKnown + metadataName, authorizationServerPath, Path + wellKnown + authorizationServerName, healthPath, iconPath} {
 		resp, err := http.Get(server.URL + address)
 		if err != nil {
 			t.Fatal(err)
