@@ -151,6 +151,18 @@ func TestStreamTopicListKeepsThoseOfACluster(t *testing.T) {
 	}
 }
 
+func TestStreamTopicListReadsTheProblemsAsThePlatformGivesThem(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{"GET /platform/v1/cms-topics/envs/nabc/states": `{"applications":[{"name":"t1","alias":"orders","label":"Failed","signal":"red",
+	  "problems":[{"source":"step","title":"Step \"deploy\" failed","message":"topic refused"}],"components":[]}]}`}}
+	out, err := runWith(t, depsWith(inProd(), api), "stream", "topic", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "orders") {
+		t.Fatalf("output = %s", out)
+	}
+}
+
 func TestCapacitySetGoesToTheComponentInTheEnvironment(t *testing.T) {
 	api := &fakeAPI{answers: map[string]string{
 		"GET /platform/v1/api-gateways/envs/nabc/states":   `{"applications":[{"name":"g1","alias":"edge","components":[]}]}`,

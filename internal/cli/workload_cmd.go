@@ -41,15 +41,15 @@ const clusterLabel = "cms.camelx.io/cluster"
 
 // appState is an application of a collection with its state in the environment.
 type appState struct {
-	Name        string   `json:"name"`
-	Alias       string   `json:"alias"`
-	Description string   `json:"description"`
-	Deployed    bool     `json:"deployed"`
-	Phase       string   `json:"phase"`
-	Label       string   `json:"label"`
-	Signal      string   `json:"signal"`
-	Detail      string   `json:"detail"`
-	Problems    []string `json:"problems"`
+	Name        string       `json:"name"`
+	Alias       string       `json:"alias"`
+	Description string       `json:"description"`
+	Deployed    bool         `json:"deployed"`
+	Phase       string       `json:"phase"`
+	Label       string       `json:"label"`
+	Signal      string       `json:"signal"`
+	Detail      string       `json:"detail"`
+	Problems    []appProblem `json:"problems"`
 	Components  []struct {
 		Name   string `json:"name"`
 		Alias  string `json:"alias"`
@@ -635,7 +635,7 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 	if a.wait.timeout > 0 {
 		fmt.Fprintf(w, "%s   %s\n", at, mark(w, last.Signal, last.Label))
 		for _, problem := range last.Problems {
-			fmt.Fprintf(w, "  problem  %s\n", problem)
+			fmt.Fprintf(w, "  problem  %s: %s\n", problem.Title, problem.Message)
 		}
 	}
 	return nil
