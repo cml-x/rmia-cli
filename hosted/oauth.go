@@ -267,10 +267,19 @@ func (b *broker) showAsk(w http.ResponseWriter, r *http.Request) {
 		b.back(w, r, redirect, q.Get("state"), url.Values{"error": {"invalid_request"}, "error_description": {"response_type=code with a code_challenge and code_challenge_method=S256 is needed"}})
 		return
 	}
-	nonce, err := random()
-	if err != nil {
-		plainError(w, http.StatusInternalServerError, "The sign-in could not start.")
-		return
+	// The value of the browser is kept from one page to the next: a page opened twice, by a
+	// second tab or by a browser that loads a link ahead, stays confirmable in each.
+	nonce := ""
+	if cookie, err := r.Cookie(consentName); err == nil && len(cookie.Value) == base64.RawURLEncoding.EncodedLen(32) {
+		nonce = cookie.Value
+	}
+	if nonce == "" {
+		drawn, err := random()
+		if err != nil {
+			plainError(w, http.StatusInternalServerError, "The sign-in could not start.")
+			return
+		}
+		nonce = drawn
 	}
 	request, err := b.seals.seal(ask{
 		sealed:   sealed{Kind: "ask", Expires: time.Now().Add(askFor)},
@@ -307,7 +316,6 @@ func (b *broker) startSignIn(w http.ResponseWriter, r *http.Request) {
 		plainError(w, http.StatusBadRequest, "This sign-in was not started from this browser. Start again from the application.")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: consentName, Path: authorizePath, MaxAge: -1})
 	found, err := b.signIn.discover(r.Context())
 	if err != nil || found.Authorization == "" {
 		plainError(w, http.StatusBadGateway, "The sign-in service cannot be reached.")

@@ -421,3 +421,22 @@ func TestTheAddressOfTheServerSaysWhatToAddToAnApplication(t *testing.T) {
 		t.Errorf("an address the server does not have answered %d", other.StatusCode)
 	}
 }
+
+func TestAPageOpenedTwiceInABrowserIsConfirmedFromEither(t *testing.T) {
+	p := newPlatform(t)
+	server := brokered(t, p)
+	clientID := registered(t, server.URL, agentReturn)
+	user := browser(t)
+	first := asked(t, user, server.URL, clientID)
+	second := asked(t, user, server.URL, clientID)
+	for _, request := range []string{first, second} {
+		resp, err := user.PostForm(server.URL+authorizePath, url.Values{"request": {request}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Errorf("a page of the same browser was refused: %d", resp.StatusCode)
+		}
+	}
+}
