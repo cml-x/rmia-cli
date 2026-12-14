@@ -1,7 +1,7 @@
 # Pipeline of rmia.
 #
-#   check     gofmt, go vet, syntax of install.sh
-#   test      go test
+#   test      gofmt, go vet, syntax of install.sh and go test, in one job: one checkout, one
+#             download of the modules
 #   release   on a tag v*: the builds, their checksums and install.sh published as a GitHub
 #             release of cml-x/rmia-cli, where install.sh downloads them
 #
@@ -24,7 +24,6 @@ variables:
   GOFLAGS: "-buildvcs=false"
 
 stages:
-  - check
   - test
   - release
 
@@ -36,7 +35,8 @@ default:
       - runner_system_failure
       - stuck_or_timeout_failure
 
-.go-job:
+test:
+  stage: test
   image: ${GO_IMAGE}
   variables:
     GOPATH: "${CI_PROJECT_DIR}/.go"
@@ -46,19 +46,10 @@ default:
         - go.sum
     paths:
       - .go/pkg/mod
-
-check:
-  extends: .go-job
-  stage: check
   script:
     - unformatted=$(git ls-files '*.go' | xargs gofmt -l); test -z "$unformatted" || { echo "$unformatted"; exit 1; }
     - go vet ./...
     - sh -n install.sh
-
-test:
-  extends: .go-job
-  stage: test
-  script:
     - go test -race ./...
 
 release:
