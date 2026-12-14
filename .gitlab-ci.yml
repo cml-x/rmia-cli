@@ -51,7 +51,7 @@ check:
   extends: .go-job
   stage: check
   script:
-    - test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+    - unformatted=$(git ls-files '*.go' | xargs gofmt -l); test -z "$unformatted" || { echo "$unformatted"; exit 1; }
     - go vet ./...
     - sh -n install.sh
 
