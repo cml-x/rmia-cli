@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -199,7 +200,7 @@ func TestMCPKeepsTheValuesOfConfigurationsOutOfReach(t *testing.T) {
 		case "secret_reveal", "secret_create", "secret_set", "login", "set_bu", "set_env":
 			t.Errorf("%s is served", tool.Name)
 		}
-		for _, prefix := range []string{"install", "create_", "add_", "private_link", "project_create", "project_init", "project_fetch", "project_push"} {
+		for _, prefix := range []string{"install", "create_", "add_", "private_link", "project_init", "project_fetch", "project_push"} {
 			if strings.HasPrefix(tool.Name, prefix) {
 				t.Errorf("%s is served, and does not act through the API of the platform alone", tool.Name)
 			}
@@ -242,5 +243,44 @@ func TestMCPCreatesAnEnvironmentWithoutTouchingTheContext(t *testing.T) {
 	}
 	if body := api.last("POST").body; !strings.Contains(textOf(t, result), "env-9") || body["alias"] != "production" || body["type"] != "production" {
 		t.Errorf("answered %q, sent %+v", textOf(t, result), body)
+	}
+}
+
+func TestMCPCreatesAProjectWithoutWritingItsFiles(t *testing.T) {
+	folder := t.TempDir()
+	t.Chdir(folder)
+	api := &fakeAPI{answers: map[string]string{
+		"POST /assets/v1/repositories/bu-1": `{"data":{"name":"orders"}}`,
+	}}
+	agent := agentOf(t, depsWith(inBusinessUnit(nil), api))
+
+	listed, err := agent.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Tools {
+		if tool.Name != "project_create" {
+			continue
+		}
+		properties := tool.InputSchema.(map[string]any)["properties"].(map[string]any)
+		if properties["dir"] != nil || properties["no_fetch"] != nil || properties["template"] == nil {
+			t.Errorf("project_create takes %v", properties)
+		}
+		if strings.Contains(tool.Description, "--dir") || !strings.Contains(tool.Description, "written nowhere else") {
+			t.Errorf("project_create is described as the command: %s", tool.Description)
+		}
+	}
+
+	result, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: "project_create", Arguments: map[string]any{"name": "orders"}})
+	if err != nil || result.IsError {
+		t.Fatalf("%v, %+v", err, result)
+	}
+	if entries, _ := os.ReadDir(folder); len(entries) > 0 {
+		t.Errorf("files were written on the machine: %v", entries)
+	}
+	for _, call := range api.calls {
+		if strings.Contains(call.path, "archive") || strings.Contains(call.path, "contents") {
+			t.Errorf("the files of the project were read: %s", call.path)
+		}
 	}
 }

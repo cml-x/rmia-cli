@@ -44,6 +44,10 @@ type Entry struct {
 	Files []string
 	// Without are the options of the command the tool does not offer.
 	Without []string
+	// Always are the options without a value the tool gives on every call; it does not offer them.
+	Always []string
+	// Description replaces the help of the command, when the tool does less than the command.
+	Description string
 }
 
 // Name is the name of the tool: the path of the command, joined by underscores.
@@ -144,6 +148,7 @@ type tool struct {
 	args                     []Arg
 	files                    map[string]bool
 	without                  map[string]bool
+	always                   []string
 	// kinds describes the kind property of a family; empty for a tool of one command.
 	kinds   string
 	members []*member
@@ -153,7 +158,7 @@ type tool struct {
 }
 
 func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
-	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), without: setOf(e.Without)}
+	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), without: setOf(append(e.Always, e.Without...)), always: e.Always}
 	cmd, err := t.add(tree, Member{Command: e.Command})
 	if err != nil {
 		return nil, err
@@ -167,8 +172,15 @@ func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
 			return nil, fmt.Errorf("mcp tool %q: %s is optional in the tool or in the command, not in both", e.Command, a.Name)
 		}
 	}
+	for _, name := range e.Always {
+		if f := cmd.LocalFlags().Lookup(name); f == nil || f.Value.Type() != "bool" {
+			return nil, fmt.Errorf("mcp tool %q: %s is not an option without a value of the command", e.Command, name)
+		}
+	}
 	t.title, t.description = cmd.Short, cmd.Short
-	if strings.TrimSpace(cmd.Long) != "" {
+	if e.Description != "" {
+		t.title, t.description = firstLine(e.Description), e.Description
+	} else if strings.TrimSpace(cmd.Long) != "" {
 		t.description += "\n\n" + cmd.Long
 	}
 	return t, t.checkFiles()
@@ -430,6 +442,9 @@ func (t *tool) argv(input map[string]any) (argv []string, cleanup func(), err er
 		return nil, cleanup, err
 	}
 	argv = append(argv, m.path...)
+	for _, name := range t.always {
+		argv = append(argv, "--"+name)
+	}
 	known := map[string]bool{kindProperty: t.kinds != ""}
 	for _, shared := range t.properties {
 		known[shared.name] = true
@@ -584,4 +599,9 @@ func writeSettings(settings map[string]any) (string, error) {
 		return "", err
 	}
 	return file.Name(), nil
+}
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
 }

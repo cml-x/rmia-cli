@@ -21,10 +21,21 @@ var (
 
 func mcpArgs(args ...mcpserver.Arg) []mcpserver.Arg { return args }
 
+const mcpProjectCreate = `Create a project, from a template or empty
+
+Creates a private project in the Git source of the business unit, as the console does: from a template (template, as project_templates lists them), with its files, topics and labels; without one, empty, with a first commit. A business unit without a Git source gets the Managed Git Provider, as in the console.
+
+The project is created on the platform and its files are written nowhere else: the user gets them on their machine with rmia project fetch <name>.
+
+Needs:    business_unit, or the business unit of whoami.
+Writes:   the project in the Git source.
+Again:    refused: the name is taken.
+Next:     resource_create with kind integration and project, to run its routes.`
+
 // mcpTools are the commands an agent reaches through MCP, one tool each. Each of them acts
 // through the API of the platform and nothing else: the commands that reach a server over SSH
 // (install, create cluster, add node), those that read or write the files of a project on the
-// machine, and those that sign in or change the context of the machine stay out of it. So do
+// machine (project create is served without its files), and those that sign in or change the context of the machine stay out of it. So do
 // those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
 	{Command: "whoami"},
@@ -69,6 +80,10 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "app instances", Args: mcpArgs(mcpPart)},
 	{Command: "app endpoints", Args: mcpArgs(mcpPart)},
 	{Command: "project list"},
+	{Command: "project templates"},
+	{Command: "project create", Kind: mcpserver.Write, Always: []string{"no-fetch"}, Without: []string{"dir"},
+		Args:        mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the project: lowercase, starting with a letter or a digit, then letters, digits, dashes, dots and underscores, 100 characters at most"}),
+		Description: mcpProjectCreate},
 	{Command: "project delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the project, as project_list gives it"})},
 	{Command: "secret templates"},
 	{Command: "secret template", Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},
@@ -233,7 +248,8 @@ that deletes or takes something down says so to the application, which can ask b
 
 rmia login, set-bu and set-env are not served. Neither are the commands that reach a server
 over SSH (install, create cluster, add node) nor those that work on the files of a project on
-the machine (project create, init, fetch, push). rmia secret reveal, create and set are not
+the machine (project init, fetch, push; project_create makes the project without writing its
+files). rmia secret reveal, create and set are not
 served either: the values of a configuration do not pass through an agent.
 
 Needs:    rmia login, done in a terminal; rmia set-bu and rmia set-env, or business_unit and env
