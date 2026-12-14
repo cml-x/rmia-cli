@@ -565,6 +565,9 @@ Again:    refused: it no longer exists.`,
 		Example: "  rmia secret delete orders-db --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the configuration " + args[0])
+			}
 			t, err := s.inUnit(d)
 			if err != nil {
 				return err

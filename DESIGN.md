@@ -144,7 +144,7 @@ its message, so that the agent can correct its call.
 | No `output` property | The answer is always the JSON of the platform |
 | Positional arguments after `--` | A value starting with a dash is never read as an option |
 | Hints: read-only, write, destructive | Set per entry of the list; `delete`, `recycle`, `unbind`, `undistribute`, `capacity disable` and `capacity reset` are destructive, so that the application can ask first |
-| `--yes` stays an input of the tools that have it | The agent states the confirmation of the user, as the command line does |
+| `--yes` stays an input of the tools that have it | The agent states the confirmation of the user, as the command line does. Only `yes: true` confirms: `false`, like `--yes=false`, is refused before the platform is called |
 
 A command added to the list needs its positional arguments named there; the server refuses to
 start when their number differs from the usage line, and the tests of `mcp_test.go` start it. A

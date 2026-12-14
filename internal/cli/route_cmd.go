@@ -36,8 +36,8 @@ func newRouteInitCommand(d Deps) *cobra.Command {
 		Long: `Writes a route that runs as it is: it starts from --from and logs the body of each message.
 From a timer, the default, it first sets the body to a greeting, so that the log of the
 integration shows a line at each tick. The file is routes.yaml unless given; an existing file
-is not overwritten. The id of the route is the name of the file without its extension unless
-given. With --print the route is printed and no file is written.
+is not overwritten. The id of the route is the name of the file without its extension when a
+file is given, else it is named after the endpoint (timer-tick for the timer). With --print the route is printed and no file is written.
 
 Needs:    nothing: the platform is not called.
 Writes:   the file, or nothing with --print.
@@ -54,8 +54,12 @@ Next:     change the route, then rmia integration create <name> --routes <file> 
 			if len(args) == 1 {
 				file = args[0]
 			}
-			if id == "" {
+			switch {
+			case id != "":
+			case len(args) == 1:
 				id = strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+			default:
+				id = routeIDOf(from)
 			}
 			route := basicRoute(id, from)
 			w := cmd.OutOrStdout()
@@ -89,6 +93,26 @@ Next:     change the route, then rmia integration create <name> --routes <file> 
 
 // basicRoute is a route of the YAML DSL that starts from an endpoint and logs each body; from a
 // timer, whose messages have no body, it sets one first.
+// routeIDOf names a route after the endpoint it starts from: timer:tick?period=10000 is timer-tick.
+func routeIDOf(from string) string {
+	endpoint, _, _ := strings.Cut(from, "?")
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(endpoint) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	if id := strings.TrimSuffix(b.String(), "-"); id != "" {
+		return id
+	}
+	return "route"
+}
+
 func basicRoute(id, from string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "- route:\n    id: %s\n    from:\n      uri: %s\n      steps:\n", strconv.Quote(id), strconv.Quote(from))

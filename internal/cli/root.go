@@ -119,6 +119,11 @@ func newVersionCommand(d Deps) *cobra.Command {
 }
 
 // requireFlags marks flags as required, and says so in their help.
+// notConfirmed refuses a deletion whose confirmation is not given: --yes=false is not one.
+func notConfirmed(what string) error {
+	return fmt.Errorf("deleting %s cannot be undone and is not confirmed: --yes (yes: true for an agent) stands for the confirmation of the user", what)
+}
+
 func requireFlags(cmd *cobra.Command, names ...string) {
 	for _, name := range names {
 		cmd.Flags().Lookup(name).Usage += " (required)"

@@ -63,7 +63,9 @@ type Family struct {
 	KindDescription string
 	Args            []Arg
 	Files           []string
-	Members         []Member
+	// Without are the options of the commands the tool does not offer.
+	Without []string
+	Members []Member
 }
 
 // Member is one kind of a family: the value the agent gives, and the command it stands for.
@@ -203,7 +205,7 @@ func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
 func toolOfFamily(tree *cobra.Command, f Family) (*tool, error) {
 	t := &tool{
 		name: f.Name, title: f.Title, description: f.Title + "\n\n" + f.Description,
-		kind: f.Kind, args: f.Args, files: setOf(f.Files), kinds: f.KindDescription,
+		kind: f.Kind, args: f.Args, files: setOf(f.Files), kinds: f.KindDescription, without: setOf(f.Without),
 	}
 	if len(f.Members) == 0 || strings.TrimSpace(f.KindDescription) == "" {
 		return nil, fmt.Errorf("mcp tool %q: a family has members and says what its kinds are", f.Name)

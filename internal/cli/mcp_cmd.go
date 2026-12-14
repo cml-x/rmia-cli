@@ -154,6 +154,12 @@ Writes:   the object in the platform, bound to the environment. Nothing is deplo
 Again:    refused when the name is taken.
 Next:     resource_apply, then resource_status.`, optionalName)
 	create.Files = []string{"routes"}
+	status := mcpFamily("resource_status", "status", mcpserver.Read, mcpKinds,
+		"Show an integration, an API object or a messaging object as its page in the console",
+		`Reads in one call what the detail page of the console shows: the state in the environment, the problems the platform reports, the step under way, the last revision, the components, the instances and the endpoints, with the conditions of the platform one by one.
+
+Writes:   nothing.`, mcpName)
+	status.Without = []string{"verbose"}
 	set := mcpFamily("resource_set", "set", mcpserver.Write, mcpPlainKinds,
 		"Change the settings of an integration, an API object or a messaging object",
 		`The keys given replace those the object has, the others stay. Nothing is deployed until it is applied.
@@ -169,11 +175,7 @@ Next:     resource_apply.`, mcpName)
 
 Needs:    the environment of whoami, or env.
 Writes:   nothing.`),
-		mcpFamily("resource_status", "status", mcpserver.Read, mcpKinds,
-			"Show an integration, an API object or a messaging object as its page in the console",
-			`Reads in one call what the detail page of the console shows: the state in the environment, the problems the platform reports, the step under way, the last revision, the components, the instances and the endpoints.
-
-Writes:   nothing.`, mcpName),
+		status,
 		create,
 		set,
 		mcpFamily("resource_apply", "apply", mcpserver.Write, mcpKinds,

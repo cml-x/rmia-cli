@@ -728,6 +728,9 @@ func newWorkloadDeleteCommand(d Deps, k workloadKind) *cobra.Command {
 		Example: "  " + k.path + " delete <name> --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed(k.one + " " + args[0])
+			}
 			t, err := s.inEnv(cmd.Context(), d)
 			if err != nil {
 				return err

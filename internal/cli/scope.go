@@ -169,8 +169,9 @@ func typeLabel(kind string) string {
 	return kind
 }
 
-// listEnvironments gives the environments the console lists: those the platform made itself
-// (type cloud) are left out.
+// listEnvironments gives the environments a user can choose: those the platform made itself are
+// left out, as in the console: type cloud, sync-<business unit>, and syc-<namespace>, which
+// VelaUX makes when it finds in a cluster an application it did not deploy.
 func listEnvironments(ctx context.Context, t target) ([]environment, error) {
 	var answer struct {
 		Envs []environment `json:"envs"`
@@ -180,11 +181,15 @@ func listEnvironments(ctx context.Context, t target) ([]environment, error) {
 	}
 	shown := answer.Envs[:0]
 	for _, env := range answer.Envs {
-		if env.Type != "cloud" {
+		if selectable(env, t.businessUnit) {
 			shown = append(shown, env)
 		}
 	}
 	return shown, nil
+}
+
+func selectable(env environment, businessUnit string) bool {
+	return env.Type != "cloud" && !strings.HasPrefix(env.Name, "syc-") && (businessUnit == "" || env.Name != "sync-"+businessUnit)
 }
 
 // findEnvironment finds an environment by its name, else by its alias, case aside.
