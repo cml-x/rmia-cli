@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cml-x/rmia-cli/internal/catalog"
+	"github.com/cml-x/rmia-cli/internal/filestore"
 	"github.com/spf13/cobra"
 )
 
@@ -145,12 +146,8 @@ func (lc *loadedCatalog) file(ctx context.Context, address *url.URL) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(lc.dir, 0o755); err == nil {
-		tmp := kept + ".tmp"
-		if os.WriteFile(tmp, data, 0o644) == nil {
-			_ = os.Rename(tmp, kept)
-		}
-	}
+	// A cache: another rmia may write the same file at the same time, with the same content.
+	_ = filestore.Write(kept, data, 0o644)
 	return data, nil
 }
 

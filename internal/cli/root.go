@@ -50,6 +50,7 @@ servers, rmia install k3s comes first.`,
 		newEnableCommand(d),
 		newDisableCommand(d),
 		newSetBUCommand(d),
+		newBUCommand(d),
 		newSetEnvCommand(d),
 		newClusterCommand(d),
 		newTargetCommand(d),
@@ -71,6 +72,7 @@ servers, rmia install k3s comes first.`,
 		newMCPCommand(d),
 		newVersionCommand(d),
 	)
+	withUsage(root)
 	return root
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -19,12 +20,21 @@ type CredentialStore interface {
 	Save(Credentials) error
 }
 
+// Locker is a store that other processes share: renewing the session is done under its lock.
+type Locker interface {
+	Lock(ctx context.Context) (unlock func(), err error)
+}
+
 // StoredTokens gives the stored access token, refreshed and saved again once it has expired.
+// The sign-in service gives a new refresh token with each renewal and refuses the old one: when
+// many rmia run at once, one renews under the lock of the store and the others read its tokens.
 type StoredTokens struct {
 	Store CredentialStore
 	HTTP  *http.Client
 	Now   func() time.Time
 }
+
+var renewal sync.Mutex
 
 // A token this close to its expiry is refreshed, so that it does not expire on its way.
 const expiryMargin = 30 * time.Second
@@ -36,6 +46,23 @@ func (s StoredTokens) AccessToken(ctx context.Context) (string, error) {
 	}
 	if s.now().Add(expiryMargin).Before(creds.Expiry) {
 		return creds.AccessToken, nil
+	}
+	// One renewal at a time within the process too: the calls of an MCP server run together.
+	renewal.Lock()
+	defer renewal.Unlock()
+	if locker, ok := s.Store.(Locker); ok {
+		unlock, err := locker.Lock(ctx)
+		if err != nil {
+			return "", err
+		}
+		defer unlock()
+		// Another rmia may have renewed it while this one waited.
+		if creds, err = s.Store.Load(); err != nil {
+			return "", err
+		}
+		if s.now().Add(expiryMargin).Before(creds.Expiry) {
+			return creds.AccessToken, nil
+		}
 	}
 	if creds.RefreshToken == "" || creds.Profile.TokenURL == "" {
 		return "", errors.New("the session has expired: run rmia login")

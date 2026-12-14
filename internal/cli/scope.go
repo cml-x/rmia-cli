@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,18 +29,60 @@ func (s *scope) bindEnv(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&s.env, "env", "", "environment to act in, by its name or its alias (default the one of rmia set-env)")
 }
 
-func (s *scope) unit(store ContextStore) (string, error) {
+func (s *scope) unit(d Deps) (string, error) {
 	if s.businessUnit != "" {
 		return s.businessUnit, nil
 	}
-	c, err := store.Load()
+	c, err := d.Context.Load()
 	if err != nil {
 		return "", err
+	}
+	if c.BusinessUnit == nil && d.Prompt != nil && c.Org != nil {
+		// A person at the terminal chooses it now, as after rmia login.
+		if c, err = settle(d, settleUnit); err != nil {
+			return "", err
+		}
 	}
 	if c.BusinessUnit != nil && c.BusinessUnit.ID != "" {
 		return c.BusinessUnit.ID, nil
 	}
 	return "", errors.New("no business unit chosen: run rmia set-bu <business unit>, or give --business-unit")
+}
+
+// settle runs a choice of settleUnit or settleEnv for a person at the terminal, then keeps what
+// was chosen. The choice is made outside the lock of the context: a person takes their time,
+// and the other rmia do not wait for them.
+func settle(d Deps, choose func(context.Context, Deps, io.Writer, *config.Context) error) (config.Context, error) {
+	ctx := context.Background()
+	c, err := d.Context.Load()
+	if err != nil {
+		return c, err
+	}
+	if err := choose(ctx, d, d.Err, &c); err != nil {
+		return c, err
+	}
+	return updateContext(ctx, d, func(now *config.Context) {
+		now.BusinessUnits, now.BusinessUnit, now.Environment = c.BusinessUnits, c.BusinessUnit, c.Environment
+	})
+}
+
+// contextUpdater is a store that applies a change under a lock between processes.
+type contextUpdater interface {
+	Update(ctx context.Context, change func(*config.Context)) (config.Context, error)
+}
+
+// updateContext applies change to the context as it is now: when many rmia run at once, each
+// change is made on what the others wrote, and none is lost.
+func updateContext(ctx context.Context, d Deps, change func(*config.Context)) (config.Context, error) {
+	if u, ok := d.Context.(contextUpdater); ok {
+		return u.Update(ctx, change)
+	}
+	c, err := d.Context.Load()
+	if err != nil {
+		return config.Context{}, err
+	}
+	change(&c)
+	return c, d.Context.Save(c)
 }
 
 // target is the API, the business unit and the environment of a command acting in an environment.
@@ -63,7 +106,7 @@ func (t target) call(ctx context.Context, method, path string, in, out any) erro
 
 // inUnit gives the API and the business unit of a command acting in a business unit.
 func (s *scope) inUnit(d Deps) (target, error) {
-	unit, err := s.unit(d.Context)
+	unit, err := s.unit(d)
 	if err != nil {
 		return target{}, err
 	}
@@ -85,6 +128,11 @@ func (s *scope) inEnv(ctx context.Context, d Deps) (target, error) {
 		c, err := d.Context.Load()
 		if err != nil {
 			return target{}, err
+		}
+		if c.Environment == nil && d.Prompt != nil && s.businessUnit == "" {
+			if c, err = settle(d, settleEnv); err != nil {
+				return target{}, err
+			}
 		}
 		if c.Environment == nil || c.Environment.ID == "" {
 			return target{}, errors.New("no environment chosen: run rmia set-env <environment>, or give --env")

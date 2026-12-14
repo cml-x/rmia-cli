@@ -15,37 +15,61 @@ import (
 func newSetEnvCommand(d Deps) *cobra.Command {
 	var s scope
 	cmd := &cobra.Command{
-		Use:   "set-env <environment>",
-		Short: "Choose the environment the next commands act in, by its name or its alias",
+		Use:     "set-env [<environment>]",
+		Aliases: []string{"switch-env"},
+		Short:   "Choose the environment the next commands act in, by its name or its alias, or in a list",
 		Long: `Records the environment in ~/.rmia/config.json. The commands that act in an environment
 (env status, service, link, policy, log) then use it unless --env says otherwise. The
 environment must be one of the business unit of rmia set-bu, as the console lists them.
+Without a name, a list shows them (alias, name, type) to choose from with the arrows.
 
-Needs:    rmia login; rmia set-bu.
+Needs:    rmia login; rmia set-bu; a terminal to choose from the list.
 Writes:   environment in ~/.rmia/config.json.
 Prints:   the environment chosen; an unknown one lists those that exist.
 Again:    safe; the last one chosen holds. Changing business unit drops it.`,
 		Example: `  rmia set-env production
-  rmia set-env n4k2m9x7q1w8e5r3t6y0`,
-		Args: cobra.ExactArgs(1),
+  rmia set-env n4k2m9x7q1w8e5r3t6y0
+  rmia switch-env`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := s.inUnit(d)
 			if err != nil {
 				return err
 			}
-			env, err := findEnvironment(cmd.Context(), t, args[0])
-			if err != nil {
+			var env environment
+			if len(args) == 1 {
+				if env, err = findEnvironment(cmd.Context(), t, args[0]); err != nil {
+					return err
+				}
+			} else {
+				envs, err := listEnvironments(cmd.Context(), t)
+				if err != nil {
+					return err
+				}
+				switch {
+				case len(envs) == 0:
+					return errors.New("the business unit has no environment yet: create one with rmia env create --alias <alias> --target <target> --use")
+				case d.Prompt == nil:
+					return fmt.Errorf("give the environment: rmia set-env <alias or name>\n%s", strings.Join(envLabels(envs), "\n"))
+				}
+				current := 0
+				if c, err := d.Context.Load(); err == nil && c.Environment != nil {
+					for i, e := range envs {
+						if e.Name == c.Environment.ID {
+							current = i
+						}
+					}
+				}
+				i, err := d.Prompt.Choose("Environment", envLabels(envs), current)
+				if err != nil {
+					return err
+				}
+				env = envs[i]
+			}
+			if _, err := updateContext(cmd.Context(), d, func(c *config.Context) { c.Environment = namedEnv(env) }); err != nil {
 				return err
 			}
-			c, err := d.Context.Load()
-			if err != nil {
-				return err
-			}
-			c.Environment = &config.Named{ID: env.Name, Name: env.Alias}
-			if err := d.Context.Save(c); err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Environment %s\n", environmentShown(c.Environment))
+			fmt.Fprintf(cmd.OutOrStdout(), "Environment %s\n", environmentShown(namedEnv(env)))
 			return nil
 		},
 	}
@@ -127,6 +151,30 @@ Prints:   name, alias, type and targets of each environment; with -o json, the l
 
 var environmentTypes = []string{"sandbox", "development", "production"}
 
+// environmentRequest is what the dialog of the console sends to create an environment.
+type environmentRequest struct {
+	alias, kind, target, description string
+	allowConflict                    bool
+}
+
+// createEnvironment creates an environment as the dialog of the console does: the alias in
+// lowercase, the configurations of the business unit made available in it.
+func createEnvironment(ctx context.Context, t target, r environmentRequest) (environment, error) {
+	body := map[string]any{
+		"alias":               strings.ToLower(strings.TrimSpace(r.alias)),
+		"type":                r.kind,
+		"targets":             []string{r.target},
+		"project":             t.businessUnit,
+		"allowTargetConflict": r.allowConflict,
+	}
+	if r.description != "" {
+		body["description"] = r.description
+	}
+	var created environment
+	err := t.call(ctx, http.MethodPost, "/cloud/v1/environments", body, &created)
+	return created, err
+}
+
 func newEnvCreateCommand(d Deps) *cobra.Command {
 	var s scope
 	var out outputFlag
@@ -163,27 +211,16 @@ Next:     rmia set-env <name>, then rmia service activate <service>.`,
 			if err != nil {
 				return err
 			}
-			body := map[string]any{
-				"alias":               strings.ToLower(strings.TrimSpace(alias)),
-				"type":                kind,
-				"targets":             []string{chosen.Name},
-				"project":             t.businessUnit,
-				"allowTargetConflict": allowConflict,
-			}
-			if description != "" {
-				body["description"] = description
-			}
-			var created environment
-			if err := t.call(cmd.Context(), http.MethodPost, "/cloud/v1/environments", body, &created); err != nil {
+			created, err := createEnvironment(cmd.Context(), t, environmentRequest{
+				alias: alias, kind: kind, target: chosen.Name, description: description, allowConflict: allowConflict,
+			})
+			if err != nil {
 				return err
 			}
 			if use {
-				c, err := d.Context.Load()
-				if err != nil {
-					return err
-				}
-				c.Environment = &config.Named{ID: created.Name, Name: created.Alias}
-				if err := d.Context.Save(c); err != nil {
+				if _, err := updateContext(cmd.Context(), d, func(c *config.Context) {
+					c.Environment = &config.Named{ID: created.Name, Name: created.Alias}
+				}); err != nil {
 					return err
 				}
 			}
@@ -361,10 +398,11 @@ Again:    an environment already deleted is not found.`,
 			if err := t.call(cmd.Context(), http.MethodDelete, t.path("/cloud/v1/environments/%s", t.env), nil, nil); err != nil {
 				return err
 			}
-			if c, err := d.Context.Load(); err == nil && c.Environment != nil && c.Environment.ID == t.env {
-				c.Environment = nil
-				_ = d.Context.Save(c)
-			}
+			_, _ = updateContext(cmd.Context(), d, func(c *config.Context) {
+				if c.Environment != nil && c.Environment.ID == t.env {
+					c.Environment = nil
+				}
+			})
 			fmt.Fprintf(cmd.OutOrStdout(), "Environment %s deleted\n", t.env)
 			return nil
 		},

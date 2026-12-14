@@ -1,13 +1,14 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
+
+	"github.com/cml-x/rmia-cli/internal/filestore"
 )
 
 // Named is an organization or a business unit: its id, which the platform checks, and its name,
@@ -29,6 +30,8 @@ type Context struct {
 	Scopes       []string `json:"scopes,omitempty"`
 	Org          *Named   `json:"org,omitempty"`
 	BusinessUnit *Named   `json:"businessUnit,omitempty"`
+	// BusinessUnits are those of the organization, as the last login, set-bu or bu list read them.
+	BusinessUnits []Named `json:"businessUnits,omitempty"`
 	// Environment is the one of rmia set-env: its name (ID), which the API takes, and its alias.
 	Environment *Named `json:"environment,omitempty"`
 }
@@ -84,7 +87,7 @@ type ContextFile struct {
 
 // Load reads the file; without one, the context of the default region.
 func (f ContextFile) Load() (Context, error) {
-	data, err := os.ReadFile(f.Path)
+	data, err := filestore.Read(f.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ForRegion("")
 	}
@@ -98,17 +101,27 @@ func (f ContextFile) Load() (Context, error) {
 	return c, nil
 }
 
+// Save writes the file whole, through a temporary file of its own.
 func (f ContextFile) Save(c Context) error {
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(f.Path), 0o700); err != nil {
-		return err
+	return filestore.Write(f.Path, append(data, '\n'), 0o644)
+}
+
+// Update applies change to the file as it is now, under a lock: another rmia writing at the same
+// time waits, and neither loses what the other wrote.
+func (f ContextFile) Update(ctx context.Context, change func(*Context)) (Context, error) {
+	unlock, err := filestore.Lock(ctx, f.Path)
+	if err != nil {
+		return Context{}, err
 	}
-	tmp := f.Path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
+	defer unlock()
+	c, err := f.Load()
+	if err != nil {
+		return Context{}, err
 	}
-	return os.Rename(tmp, f.Path)
+	change(&c)
+	return c, f.Save(c)
 }

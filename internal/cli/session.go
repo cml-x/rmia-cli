@@ -40,10 +40,19 @@ The region comes from ~/.rmia/config.json, written by the install script (--regi
 without a browser, --no-browser shows a code to confirm from another device.
 
 Needs:    rmia config init (the install script runs it).
-Writes:   ~/.rmia/credentials.json (the session), the organization in ~/.rmia/config.json.
-Prints:   the user, the region, the organization and the business unit, as rmia whoami.
+Once signed in, rmia reads the business units of your organization and keeps them in
+~/.rmia/config.json. The business unit already chosen stays; else the only one is taken; with
+several, a list lets you choose one (name, id), as the console does; with none, you give the
+name of a first one, written in capitals, and it is created. The environment of the business
+unit is then chosen the same way; with none, you may give the alias of a first one. Without a
+terminal, nothing is asked: rmia says what to run.
+
+Writes:   ~/.rmia/credentials.json (the session); the organization, the business units, the
+          business unit and the environment in ~/.rmia/config.json.
+Prints:   the user, the region, the organization, the business unit and the environment, as
+          rmia whoami.
 Again:    safe; signing in to another organization drops the business unit.
-Next:     rmia set-bu <business unit>.`,
+Next:     rmia switch-bu or rmia switch-env to choose again.`,
 		Example: `  rmia login
   rmia login --no-browser`,
 		Args: cobra.NoArgs,
@@ -82,10 +91,20 @@ Next:     rmia set-bu <business unit>.`,
 				}
 				c.Org = &config.Named{ID: org, Name: claim(claims, orgNameClaim)}
 			}
-			if err := d.Context.Save(c); err != nil {
+			w := cmd.OutOrStdout()
+			// What the commands act in, as the console sets it after signing in. A failure here
+			// leaves the session signed in: set-bu and set-env do the same later.
+			if c.Org != nil {
+				if err := settleUnit(cmd.Context(), d, w, &c); err != nil {
+					fmt.Fprintf(w, "The business units could not be read: %v\n", err)
+				} else if err := settleEnv(cmd.Context(), d, w, &c); err != nil {
+					fmt.Fprintf(w, "The environments could not be read: %v\n", err)
+				}
+			}
+			if _, err := updateContext(cmd.Context(), d, func(now *config.Context) { *now = c }); err != nil {
 				return err
 			}
-			printWhoami(cmd.OutOrStdout(), creds, c)
+			printWhoami(w, creds, c)
 			return nil
 		},
 	}

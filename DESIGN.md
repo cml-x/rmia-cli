@@ -41,7 +41,8 @@ rmia add node              --server-host --host --user --ssh-key [--node-label]
 rmia enable <addon>        --cluster (--org | --business-unit)
 rmia disable <addon>       --cluster (--org | --business-unit)
 
-rmia set-env <environment>
+rmia set-bu [<bu>] | switch-bu; rmia bu list | create <name> [--use]
+rmia set-env [<environment>] | switch-env
 rmia cluster list
 rmia target list [--cluster] | create --cluster --alias | delete <target>
 rmia env list | create --alias --target [--type] | status | delete <environment>
@@ -211,7 +212,9 @@ span per call. A process that serves several requests starts a trace for each wi
 |---|---|
 | `region`, `platformUrl`, `issuer`, `apiUrl`, `clientId`, `scopes` | `rmia config init`, which the install script runs, with `--region` or for the default region |
 | `org` | `rmia login` |
-| `businessUnit` | `rmia set-bu <id or name>`, after checking it is one of the user's organization |
+| `businessUnit` | `rmia login`, `rmia set-bu [<id or name>]` or its list, `rmia bu create --use`, after checking it is one of the user's organization |
+| `businessUnits` | `rmia login`, `set-bu`, `bu list`, `bu create`: those of the organization at the last reading |
+| `environment` | `rmia login`, `rmia set-env [<name or alias>]` or its list, `env create --use` |
 
 A region `eu` is `https://eu.platform.rmia.io`, signed in at `eu.auth.rmia.io`, with its API at
 `eu.api.rmia.io`; without region, `platform.rmia.io`. `config init` takes only the region: it
@@ -223,6 +226,36 @@ holds no secret.
 `create cluster`, `enable` and `disable` act in the business unit of the file. `--business-unit`
 or `--org` replace it for one command. Signing in to another organization drops the business unit,
 and `config init` keeps the organization and business unit only when the platform stays the same.
+
+### Choosing the business unit and the environment
+
+`login` does what the console does after signing in. It reads the business units of the
+organization (Zitadel projects) and keeps them; the one already chosen stays while it exists,
+else the only one is taken, else the person chooses in a list. With none, the person names a first
+one: the name, written in capitals, 12 characters at most, goes to `POST
+<platform>/api/auth-server/business-units`, the route the console creates business units with.
+A business unit newly chosen is prepared as the console prepares it: `POST
+/core/setup/projects/<id>/provision`, then `POST /core/setup/users/self/ensure?check=vsc,velaux`.
+The environment follows: the one chosen while it exists, the only one, a list, or, with none, an
+alias given by the person and the target chosen. A command that needs a business unit or an
+environment none was chosen for asks the same way. Questions are asked only when the input and
+the output are a terminal (`Deps.Prompt`); `rmia mcp serve` and the hosted server never ask.
+
+### Many rmia at once
+
+Dozens of agents may run `rmia` together on one machine, and an MCP server runs its tool calls
+together. `internal/filestore` keeps `~/.rmia` sound:
+
+| Risk | Answer |
+|---|---|
+| Two writers of one file | Each writes a temporary file of its own, then renames it over the file |
+| A reader seeing half a file | The rename replaces the file whole; on Windows, files are read with `FILE_SHARE_DELETE`, so a rename is not refused by a reader, and refusals of a file in use are tried again |
+| A change lost between reading and writing `config.json` | `ContextFile.Update` applies the change under a lock between processes (`config.json.lock`), on the file as it is then. A person choosing in a list does it outside the lock |
+| The session renewed by several at once | Zitadel gives a new refresh token on each renewal and refuses the old one. The renewal holds a mutex and the lock `credentials.json.lock`, reads the file again once it has them, and renews only if no other did |
+| A machine losing power | `credentials.json` is written to the disk before it is renamed (`WriteDurable`); the other files, which can be had again, are not, as a flush costs about 100 ms |
+
+The tests run these cases in real processes: 12 writing one file under its lock while another
+reads it, and 10 renewing an expired session, 4 calls each.
 
 ### rmia install k3s
 

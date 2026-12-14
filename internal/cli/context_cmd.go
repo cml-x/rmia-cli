@@ -13,18 +13,148 @@ import (
 
 func newSetBUCommand(d Deps) *cobra.Command {
 	return &cobra.Command{
-		Use:   "set-bu <business unit>",
-		Short: "Choose the business unit the next commands act in, by its id or its name",
-		Long: `Records the business unit in ~/.rmia/config.json. create cluster, enable and disable then act
-in it unless --business-unit or --org says otherwise. The business unit must be one of your
-organization, as the console lists them.
+		Use:     "set-bu [<business unit>]",
+		Aliases: []string{"switch-bu"},
+		Short:   "Choose the business unit the next commands act in, by its id or its name, or in a list",
+		Long: `Records the business unit in ~/.rmia/config.json, with the list of those of your organization.
+The commands then act in it unless --business-unit or --org says otherwise. The business unit
+must be one of your organization, as the console lists them. Without a name, a list shows them
+(name, id) to choose from with the arrows, as the selector of the console does. Choosing
+another business unit drops the environment, and asks the platform to prepare the business
+unit for you, as the console does.
+
+Needs:    rmia login; a terminal to choose from the list.
+Writes:   businessUnit and businessUnits in ~/.rmia/config.json.
+Prints:   the business unit and its organization; an unknown name lists those that exist.
+Again:    safe; the last one chosen holds.
+Next:     rmia set-env, or rmia bu create <name> for a new one.`,
+		Example: `  rmia set-bu payments
+  rmia set-bu 312456789012345678
+  rmia switch-bu`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := d.Context.Load()
+			if err != nil {
+				return err
+			}
+			if c.Org == nil {
+				return errors.New("no organization yet: run rmia login first")
+			}
+			units, err := listUnits(cmd.Context(), d, &c)
+			if err != nil {
+				return err
+			}
+			w := cmd.OutOrStdout()
+			var unit config.Named
+			switch {
+			case len(args) == 1:
+				if unit, err = pick(units, args[0]); err != nil {
+					return err
+				}
+			case len(units) == 0:
+				return errors.New("your organization has no business unit yet: create one with rmia bu create <name>")
+			case d.Prompt == nil:
+				return fmt.Errorf("give the business unit: rmia set-bu <name or id>\n%s", strings.Join(unitLabels(units), "\n"))
+			default:
+				i, err := d.Prompt.Choose("Business unit", unitLabels(units), max(indexOfUnit(units, c.BusinessUnit), 0))
+				if err != nil {
+					return err
+				}
+				unit = units[i]
+			}
+			if c.BusinessUnit == nil || c.BusinessUnit.ID != unit.ID {
+				useUnit(cmd.Context(), d, w, &c, unit)
+			}
+			c.BusinessUnit = &unit
+			if _, err := updateContext(cmd.Context(), d, func(now *config.Context) {
+				now.BusinessUnits, now.BusinessUnit, now.Environment = c.BusinessUnits, c.BusinessUnit, c.Environment
+			}); err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "Business unit %s, in %s\n", named(&unit, ""), named(c.Org, ""))
+			return nil
+		},
+	}
+}
+
+func newBUCommand(d Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "bu",
+		Short: "List and create the business units of your organization",
+		Long: `A business unit groups the environments, projects and configurations of a team; the
+commands act in the one of rmia set-bu. These commands do what the selector of business units
+of the console does.`,
+		Example: `  rmia bu list
+  rmia bu create payments`,
+	}
+	cmd.AddCommand(newBUListCommand(d), newBUCreateCommand(d))
+	return cmd
+}
+
+func newBUListCommand(d Deps) *cobra.Command {
+	var out outputFlag
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List the business units of your organization",
+		Long: `Lists the business units of your organization, as the selector of the console does, and
+keeps the list in ~/.rmia/config.json. The one the commands act in is marked with *.
 
 Needs:    rmia login.
-Writes:   businessUnit in ~/.rmia/config.json.
-Prints:   the business unit and its organization; an unknown name lists those that exist.
-Again:    safe; the last one chosen holds.`,
-		Example: `  rmia set-bu payments
-  rmia set-bu 312456789012345678`,
+Writes:   businessUnits in ~/.rmia/config.json.
+Prints:   one line per business unit: name and id.
+Again:    safe.
+Next:     rmia set-bu <name or id>.`,
+		Example: "  rmia bu list",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := d.Context.Load()
+			if err != nil {
+				return err
+			}
+			units, err := listUnits(cmd.Context(), d, &c)
+			if err != nil {
+				return err
+			}
+			// The list kept is a memory of the last reading: a context that cannot be written,
+			// as the one of the hosted server, does not stop the answer.
+			_, _ = updateContext(cmd.Context(), d, func(now *config.Context) { now.BusinessUnits = units })
+			w := cmd.OutOrStdout()
+			return out.print(w, units, func() {
+				if len(units) == 0 {
+					fmt.Fprintln(w, "No business unit. Create one with: rmia bu create <name>")
+					return
+				}
+				for i, label := range unitLabels(units) {
+					mark := " "
+					if i == indexOfUnit(units, c.BusinessUnit) {
+						mark = "*"
+					}
+					fmt.Fprintf(w, "%s %s\n", mark, label)
+				}
+			})
+		},
+	}
+	out.bind(cmd)
+	return cmd
+}
+
+func newBUCreateCommand(d Deps) *cobra.Command {
+	var out outputFlag
+	var use bool
+	cmd := &cobra.Command{
+		Use:   "create <name>",
+		Short: "Create a business unit in your organization",
+		Long: fmt.Sprintf(`Creates a business unit, as the console does. The name is written in capitals and has at
+most %d characters. The business unit becomes the one the commands act in with --use, or when
+none was chosen yet.
+
+Needs:    rmia login.
+Writes:   the business unit in the platform; with --use, businessUnit in ~/.rmia/config.json.
+Prints:   the business unit created: name and id.
+Again:    creates another business unit.
+Next:     rmia set-bu <name>, then rmia env create.`, businessUnitNameLength),
+		Example: `  rmia bu create payments
+  rmia bu create billing --use`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := d.Context.Load()
@@ -34,30 +164,36 @@ Again:    safe; the last one chosen holds.`,
 			if c.Org == nil {
 				return errors.New("no organization yet: run rmia login first")
 			}
-			lister, err := d.BusinessUnits()
+			unit, err := createUnit(cmd.Context(), d, c, args[0])
 			if err != nil {
 				return err
 			}
-			units, err := lister.BusinessUnits(cmd.Context())
-			if err != nil {
+			w := cmd.OutOrStdout()
+			chosen := use || c.BusinessUnit == nil
+			if chosen {
+				useUnit(cmd.Context(), d, w, &c, unit)
+			}
+			if _, err := updateContext(cmd.Context(), d, func(now *config.Context) {
+				now.BusinessUnits = append(now.BusinessUnits, unit)
+				if chosen {
+					now.BusinessUnit, now.Environment = c.BusinessUnit, c.Environment
+				}
+			}); err != nil {
 				return err
 			}
-			unit, err := pick(units, args[0])
-			if err != nil {
-				return err
-			}
-			// An environment belongs to one business unit: another business unit drops it.
-			if c.BusinessUnit == nil || c.BusinessUnit.ID != unit.ID {
-				c.Environment = nil
-			}
-			c.BusinessUnit = &unit
-			if err := d.Context.Save(c); err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Business unit %s, in %s\n", named(&unit, ""), named(c.Org, ""))
-			return nil
+			return out.print(w, unit, func() {
+				fmt.Fprintf(w, "Business unit %s created in %s\n", named(&unit, ""), named(c.Org, ""))
+				if chosen {
+					fmt.Fprintln(w, "The next commands act in it.")
+				} else {
+					fmt.Fprintf(w, "Act in it with: rmia set-bu %s\n", unit.Name)
+				}
+			})
 		},
 	}
+	cmd.Flags().BoolVar(&use, "use", false, "make it the business unit of rmia set-bu")
+	out.bind(cmd)
+	return cmd
 }
 
 // pick finds a business unit by its id, or by its name when no id matches.
@@ -123,10 +259,12 @@ Next:     rmia login.`,
 			}
 			next = next.With(settings)
 			// The organization and the business unit hold as long as the platform is the same.
-			if current, err := d.Context.Load(); err == nil && current.PlatformURL == next.PlatformURL {
-				next.Org, next.BusinessUnit, next.Environment = current.Org, current.BusinessUnit, current.Environment
-			}
-			if err := d.Context.Save(next); err != nil {
+			if _, err := updateContext(cmd.Context(), d, func(current *config.Context) {
+				if current.PlatformURL == next.PlatformURL {
+					next.Org, next.BusinessUnit, next.BusinessUnits, next.Environment = current.Org, current.BusinessUnit, current.BusinessUnits, current.Environment
+				}
+				*current = next
+			}); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Region %s (%s). Sign in with: rmia login\n", config.FirstOf(next.Region, "default"), next.PlatformURL)

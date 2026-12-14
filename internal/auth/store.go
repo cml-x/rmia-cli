@@ -1,12 +1,14 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
+
+	"github.com/cml-x/rmia-cli/internal/filestore"
 )
 
 // ErrNotSignedIn is returned when no credentials are stored.
@@ -18,7 +20,7 @@ type FileStore struct {
 }
 
 func (s FileStore) Load() (Credentials, error) {
-	data, err := os.ReadFile(s.Path)
+	data, err := filestore.Read(s.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Credentials{}, ErrNotSignedIn
 	}
@@ -32,21 +34,18 @@ func (s FileStore) Load() (Credentials, error) {
 	return c, nil
 }
 
-// Save writes the file whole, through a temporary file, so that a crash never leaves half of it.
+// Save writes the file whole, through a temporary file of its own, so that neither a crash nor
+// another rmia writing at the same time leaves half of it.
 func (s FileStore) Save(c Credentials) error {
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
-		return err
-	}
-	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.Path)
+	return filestore.WriteDurable(s.Path, data, 0o600)
 }
+
+// Lock keeps the other rmia from renewing the session while this one does.
+func (s FileStore) Lock(ctx context.Context) (func(), error) { return filestore.Lock(ctx, s.Path) }
 
 func (s FileStore) Delete() error {
 	err := os.Remove(s.Path)

@@ -47,6 +47,9 @@ Next:     change the route if needed, then resource_create with kind integration
 // those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
 	{Command: "whoami"},
+	{Command: "bu list"},
+	{Command: "bu create", Kind: mcpserver.Write, Without: []string{"use"},
+		Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the business unit, 12 characters at most, written in capitals"})},
 	{Command: "cluster list"},
 	{Command: "target list"},
 	{Command: "target create", Kind: mcpserver.Write},
@@ -227,7 +230,27 @@ func commandsFor(d Deps) mcpserver.Root {
 // NewMCPServer builds the MCP server of rmia over the collaborators given: those of the machine
 // for rmia mcp serve, those of one caller for the hosted server.
 func NewMCPServer(d Deps, instructions string) (*mcp.Server, error) {
-	return mcpserver.New(d.Version, instructions, commandsFor(d), mcpTools, mcpFamilies())
+	// The input is the protocol: nobody is there to answer a question.
+	d.Prompt = nil
+	tools := mcpTools
+	if instructions == mcpserver.Hosted {
+		tools = hostedTools()
+	}
+	return mcpserver.New(d.Version, instructions, commandsFor(d), tools, mcpFamilies())
+}
+
+// localOnly are the tools rmia mcp serve gives and the hosted server does not, until it is
+// decided otherwise: creating a business unit is left to the person, from the console or rmia.
+var localOnly = map[string]bool{"bu create": true}
+
+func hostedTools() []mcpserver.Entry {
+	tools := make([]mcpserver.Entry, 0, len(mcpTools))
+	for _, t := range mcpTools {
+		if !localOnly[t.Command] {
+			tools = append(tools, t)
+		}
+	}
+	return tools
 }
 
 func newMCPCommand(d Deps) *cobra.Command {

@@ -19,6 +19,7 @@ import (
 	"github.com/cml-x/rmia-cli/internal/cli"
 	"github.com/cml-x/rmia-cli/internal/config"
 	"github.com/cml-x/rmia-cli/internal/platform"
+	"github.com/cml-x/rmia-cli/internal/prompt"
 	"github.com/cml-x/rmia-cli/internal/remote"
 )
 
@@ -62,6 +63,7 @@ func run(ctx context.Context) error {
 		Home:     home,
 		Version:  version,
 		Terminal: terminal,
+		Prompt:   askerOf(terminal),
 		Color:    terminal && os.Getenv("NO_COLOR") == "" && showsColors(os.Stdout),
 		BrowserAuth: func(port int) cli.Authenticator {
 			return auth.BrowserLogin{HTTP: httpClient, Out: os.Stderr, Open: openBrowser, Port: port}
@@ -78,7 +80,15 @@ func run(ctx context.Context) error {
 		BusinessUnits: func() (cli.BusinessUnitLister, error) { return client(issuer) },
 		API:           func() (cli.PlatformAPI, error) { return client(api) },
 	}
-	return cli.NewRootCommand(deps).ExecuteContext(ctx)
+	return cli.Execute(ctx, cli.NewRootCommand(deps))
+}
+
+// askerOf asks the person at the terminal, when both the input and the output are one.
+func askerOf(terminal bool) cli.Prompter {
+	if !terminal || !term.IsTerminal(int(os.Stdin.Fd())) {
+		return nil
+	}
+	return prompt.Terminal{In: os.Stdin, Out: os.Stderr}
 }
 
 func openBrowser(url string) error {

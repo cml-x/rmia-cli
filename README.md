@@ -39,8 +39,9 @@ rmia enable otel --cluster paris-1
 
 | Command | What it does |
 |---|---|
-| `rmia login` | Opens the sign-in page of the platform in the browser (authorization code with PKCE), records your organization, then prints who you are. The browser comes back on `127.0.0.1:53682`. `--no-browser` shows a code to confirm from another device. Tokens go in `~/.rmia/credentials.json` (mode 600) and are renewed on their own |
-| `rmia set-bu <business unit>` | Records the business unit, by id or name, that the next commands act in |
+| `rmia login` | Opens the sign-in page of the platform in the browser (authorization code with PKCE), records your organization and its business units, then chooses where the commands act, as the console does: the business unit already chosen, else the only one, else one picked in a list (name, id); with none, the name you give a first one, created in capitals. The environment is chosen the same way. Without a terminal nothing is asked and rmia says what to run. The browser comes back on `127.0.0.1:53682`. `--no-browser` shows a code to confirm from another device. Tokens go in `~/.rmia/credentials.json` (mode 600) and are renewed on their own |
+| `rmia set-bu [<business unit>]`, `rmia switch-bu` | Records the business unit, by id or name, that the next commands act in; without one, a list to choose from |
+| `rmia bu list`, `rmia bu create <name>` | List the business units of your organization (the current one marked `*`); create one, its name in capitals, 12 characters at most, made current with `--use` or when none is |
 | `rmia logout`, `rmia whoami` | Forget the session; print the user, the region, the organization and the business unit |
 | `rmia config init`, `rmia config show` | Write the region (the install script does it), print `~/.rmia/config.json` |
 | `rmia install k3s` | Checks the host, writes `/etc/rancher/k3s/config.yaml`, runs the official k3s script, allows the hub on port 6443 with ufw, waits for the node and writes a kubeconfig on the public address |
@@ -48,7 +49,7 @@ rmia enable otel --cluster paris-1
 | `rmia add node` | Joins a host to the cluster of a k3s server as an agent, at the server's version, over WireGuard; opens the ports k3s needs between the two |
 | `rmia enable <addon>`, `rmia disable <addon>` | Add the cluster to an addon the platform has set up, such as `otel`, or remove it. The platform gives the settings and keeps the list of addons |
 | `rmia create cluster` | Registers the cluster for the business unit of `set-bu`, or of `--business-unit`, or for the whole organization with `--org`. The kubeconfig comes from `--kubeconfig` or from the host over SSH |
-| `rmia set-env <environment>` | Records the environment the next commands act in; `--env` changes it for one command |
+| `rmia set-env [<environment>]`, `rmia switch-env` | Records the environment the next commands act in; without one, a list to choose from. `--env` changes it for one command |
 | `rmia cluster`, `rmia target`, `rmia env` | List the clusters, create and delete targets and environments, read the state of an environment |
 | `rmia service`, `rmia link`, `rmia policy`, `rmia log` | Activate, apply, follow, recycle and delete the parts of an environment, as its pages in the console |
 | `rmia capacity` | List, enable and disable the capacities of a part, with the fields of their forms |
@@ -73,13 +74,22 @@ elsewhere than the region of the file, `rmia login` takes `--issuer` and `--api-
 
 ## Agents
 
+Many `rmia` can run at once on one machine, dozens of agents included. Each change of
+`~/.rmia/config.json` is made under a lock on the file as it is at that moment, so that none is
+lost; files are replaced whole, and a reader never sees half of one. The session is renewed by one
+of them under a lock, the others reading its tokens: the sign-in service refuses a refresh token
+once it has given the next one. Agents that share a machine but not a business unit or an
+environment give `--business-unit` and `--env` on each command rather than `set-bu` and `set-env`,
+which change them for all; or each gets its own folder with `RMIA_HOME`.
+
+
 An agent with a shell uses `rmia` as a person does. [skills/rmia/SKILL.md](skills/rmia/SKILL.md)
 tells it how: check the session with `rmia whoami`, learn each command from its help, read with
 `-o json`, write then apply, and ask before a deletion. For Claude Code, copy the folder
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 64 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 67 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json
@@ -96,7 +106,7 @@ Every tool acts through the API of the platform and nothing else. Signing in, th
 machine, the commands over SSH (`install`, `create cluster`, `add node`) and those that work on
 the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
 `project_create` makes the project without writing its files, and `route_init` gives the text of a route
-without writing it. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
+without writing it. `bu_list` gives the business units; `bu_create` is served by `rmia mcp serve` only. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
 pass through an agent.
 
 ## Code

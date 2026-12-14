@@ -47,6 +47,12 @@ type PlatformAPI interface {
 	Download(ctx context.Context, path, businessUnit string) (data []byte, filename string, err error)
 }
 
+// Prompter asks the person at the terminal: a choice in a list, a line to type.
+type Prompter interface {
+	Choose(title string, items []string, current int) (int, error)
+	Ask(question string) (string, error)
+}
+
 type BusinessUnitLister interface {
 	BusinessUnits(ctx context.Context) ([]config.Named, error)
 }
@@ -58,6 +64,9 @@ type Deps struct {
 	Version  string
 	// Terminal says the output is a terminal a person reads; Color, that it shows colors.
 	Terminal, Color bool
+	// Prompt asks the person at the terminal; nil when nobody is there to answer: a pipe, a
+	// script, an agent or the MCP server.
+	Prompt Prompter
 
 	// BrowserAuth signs in from the browser, answering on the loopback port given (0: any).
 	BrowserAuth func(port int) Authenticator

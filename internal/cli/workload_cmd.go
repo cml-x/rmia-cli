@@ -209,6 +209,17 @@ func requireStreams(ctx context.Context, t target) error {
 	return nil
 }
 
+// a is the kind with its article: an integration, a topic.
+func (k workloadKind) a() string {
+	if strings.ContainsRune("aeiouAEIOU", rune(k.one[0])) {
+		return "an " + k.one
+	}
+	return "a " + k.one
+}
+
+// capA is a, at the start of a sentence.
+func (k workloadKind) capA() string { return strings.ToUpper(k.a()[:1]) + k.a()[1:] }
+
 func (k workloadKind) longOf(text, needs, writes, prints, again, next string) string {
 	var b strings.Builder
 	b.WriteString(text)
@@ -238,7 +249,7 @@ func newWorkloadCommand(d Deps, k workloadKind) *cobra.Command {
 		Use:   k.command,
 		Short: "Create, apply, follow and delete the " + k.many + " of an environment",
 		Long: k.about + "\n\nThese commands do what the pages of the console do, through the same API, so that what they\n" +
-			"create shows in the console. A " + k.one + " is named by the name of its application, its alias, or\n" +
+			"create shows in the console. " + k.capA() + " is named by the name of its application, its alias, or\n" +
 			"the name of its component.",
 		Example: fmt.Sprintf("  %s list\n  %s status <name>\n  %s apply <name> --wait 5m", k.path, k.path, k.path),
 	}
@@ -454,8 +465,8 @@ func newWorkloadStatusCommand(d Deps, k workloadKind) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "status <name>",
 		Aliases: []string{"show"},
-		Short:   "Show a " + k.one + " as its page in the console shows it",
-		Long: k.longOf("Shows a "+k.one+" as its detail page in the console does, read in one call from the console:\n"+
+		Short:   "Show " + k.a() + " as its page in the console shows it",
+		Long: k.longOf("Shows "+k.a()+" as its detail page in the console does, read in one call from the console:\n"+
 			"its state in the environment, the problems the platform reports, the step under way, its last\n"+
 			"revision, what is specific to it, its components, its instances (pods) and its endpoints.",
 			k.needs(), "nothing.", "the reading; with -o json, the whole answer of the console, for agents.", "", ""),
@@ -490,14 +501,14 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 	if !k.proposed {
 		use = "create <name>"
 	}
-	text := "Creates a " + k.one + " in the environment as the console's panel does: the same checks with the same\n" +
+	text := "Creates " + k.a() + " in the environment as the console's panel does: the same checks with the same\n" +
 		"messages, the same settings, the same policies added with it."
 	if k.proposed {
 		text += " Without a name, it gets the one the console\nproposes."
 	}
 	cmd := &cobra.Command{
 		Use:   use,
-		Short: "Create a " + k.one + " in the environment, as the console does",
+		Short: "Create " + k.a() + " in the environment, as the console does",
 		Long: k.longOf(text, k.needs(), "the "+k.one+" in the platform, bound to the environment.",
 			"the application and the component created.", "refused when the name is taken.",
 			k.path+" apply <name>, then "+k.path+" status <name>."),
@@ -646,8 +657,8 @@ func newWorkloadApplyCommand(d Deps, k workloadKind) *cobra.Command {
 	var apply workloadApply
 	cmd := &cobra.Command{
 		Use:   "apply <name>",
-		Short: "Deploy a " + k.one + " in the environment, as the Apply button does",
-		Long: k.longOf("Deploys a "+k.one+" in the environment, started as from the console. The workflow is the one of\n"+
+		Short: "Deploy " + k.a() + " in the environment, as the Apply button does",
+		Long: k.longOf("Deploys "+k.a()+" in the environment, started as from the console. The workflow is the one of\n"+
 			"the environment, workflow-<environment>; --workflow component runs the one of its component.",
 			k.needs(), "a new revision of the "+k.one+", deployed.", "the workflow run; with --wait, the state once settled.",
 			"safe; refused while nothing changed, unless --force.", k.path+" status <name>."),
@@ -674,8 +685,8 @@ func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	cmd := &cobra.Command{
 		Use:   "recycle <name>",
-		Short: "Undeploy a " + k.one + " from the environment, keeping its settings",
-		Long: k.longOf("Undeploys a "+k.one+" from the environment, as the Undeploy entry of the console: what it runs\n"+
+		Short: "Undeploy " + k.a() + " from the environment, keeping its settings",
+		Long: k.longOf("Undeploys "+k.a()+" from the environment, as the Undeploy entry of the console: what it runs\n"+
 			"is stopped and removed, its settings stay.",
 			k.needs(), "nothing deployed of it in the environment.", "a confirmation.", "safe.",
 			k.path+" apply <name> to deploy it again, or "+k.path+" delete <name> --yes."),
@@ -709,8 +720,8 @@ func newWorkloadDeleteCommand(d Deps, k workloadKind) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
-		Short: "Delete a " + k.one + " that runs nowhere",
-		Long: k.longOf("Deletes a "+k.one+" with its settings. As in the console, it is refused while the "+k.one+" is\n"+
+		Short: "Delete " + k.a() + " that runs nowhere",
+		Long: k.longOf("Deletes "+k.a()+" with its settings. As in the console, it is refused while the "+k.one+" is\n"+
 			"deployed in an environment: recycle it from all environments first.",
 			k.needs(), "nothing left of the "+k.one+".", "a confirmation.", "refused: it no longer exists.", ""),
 		Example: "  " + k.path + " delete <name> --yes",
@@ -748,8 +759,8 @@ func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 	var source integrationSource
 	cmd := &cobra.Command{
 		Use:   "set <name>",
-		Short: "Change the settings of a " + k.one,
-		Long: k.longOf("Changes the settings of a "+k.one+": the keys given replace those it has, the others stay.\n"+
+		Short: "Change the settings of " + k.a(),
+		Long: k.longOf("Changes the settings of "+k.a()+": the keys given replace those it has, the others stay.\n"+
 			"Nothing is deployed until it is applied.",
 			k.needs(), "the settings of the "+k.one+".", "a confirmation.", "safe.", k.path+" apply <name>."),
 		Example: "  " + k.path + " set <name> --file settings.json",
@@ -816,9 +827,9 @@ func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 func newWorkloadCapacityCommand(d Deps, k workloadKind) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "capacity",
-		Short: "Set or reset a capacity of a " + k.one + " in the environment",
-		Long: "A capacity adds a behaviour to a " + k.one + " (resources, replicas, headers…). As in the console, it is\n" +
-			"set for one environment and taken into account at the next apply. The capacities a " + k.one + "\n" +
+		Short: "Set or reset a capacity of " + k.a() + " in the environment",
+		Long: "A capacity adds a behaviour to " + k.a() + " (resources, replicas, headers…). As in the console, it is\n" +
+			"set for one environment and taken into account at the next apply. The capacities " + k.a() + "\n" +
 			"has are listed by " + k.path + " status.",
 		Example: "  " + k.path + " capacity set <name> <capacity> --file settings.json\n  " + k.path + " capacity reset <name> <capacity>",
 	}
@@ -831,8 +842,8 @@ func newWorkloadCapacitySetCommand(d Deps, k workloadKind) *cobra.Command {
 	var settings settingsFlags
 	cmd := &cobra.Command{
 		Use:   "set <name> <capacity>",
-		Short: "Enable or change a capacity of a " + k.one + " in the environment",
-		Long: k.longOf("Enables a capacity of a "+k.one+" in the environment, or changes its settings, bound to the deploy\n"+
+		Short: "Enable or change a capacity of " + k.a() + " in the environment",
+		Long: k.longOf("Enables a capacity of "+k.a()+" in the environment, or changes its settings, bound to the deploy\n"+
 			"step of the environment as the console binds it.",
 			k.needs(), "the capacity, for this environment.", "a confirmation.", "safe: the settings are replaced.", k.path+" apply <name>."),
 		Example: "  " + k.path + " capacity set <name> <capacity> --set replicas=2",
@@ -906,8 +917,8 @@ func newWorkloadBindCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	cmd := &cobra.Command{
 		Use:   "bind <name>",
-		Short: "Bind a " + k.one + " to the environment",
-		Long: k.longOf("Binds a "+k.one+" to the environment, so that it can be deployed there, as the console does when\n"+
+		Short: "Bind " + k.a() + " to the environment",
+		Long: k.longOf("Binds "+k.a()+" to the environment, so that it can be deployed there, as the console does when\n"+
 			"a group is opened in another environment.",
 			k.needs(), "the binding.", "a confirmation.", "refused: it is bound already.", k.path+" apply <name>."),
 		Example: "  " + k.path + " bind <name> --env staging",
@@ -933,8 +944,8 @@ func newWorkloadUnbindCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	cmd := &cobra.Command{
 		Use:   "unbind <name>",
-		Short: "Take a " + k.one + " out of the environment",
-		Long: k.longOf("Takes a "+k.one+" out of the environment, as the Remove environment entry of the console: what it\n"+
+		Short: "Take " + k.a() + " out of the environment",
+		Long: k.longOf("Takes "+k.a()+" out of the environment, as the Remove environment entry of the console: what it\n"+
 			"runs there is removed with it.",
 			k.needs(), "the binding removed.", "a confirmation.", "refused: it is not bound.", ""),
 		Example: "  " + k.path + " unbind <name> --env staging",
