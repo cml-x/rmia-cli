@@ -112,6 +112,36 @@ written in the same change as the command:
 
 `internal/cli/help_test.go` fails when a command lacks any of it.
 
+### rmia mcp serve
+
+An agent with a shell runs `rmia` and reads its help; `skills/rmia/SKILL.md` tells it how. An agent
+without a shell gets the same commands as MCP tools from `rmia mcp serve`, over the standard input
+and output, with the session of `rmia login`.
+
+A tool is a command, and nothing about it is written twice. `internal/mcpserver` takes a list of
+command paths and builds each tool from the cobra command: the name is the path joined by
+underscores, the description is `Short` and `Long`, the input has one property per positional
+argument and per option, required when the option is. A call builds the command tree again,
+passes the input as arguments and runs the command in the process; the answer is what it prints,
+with `-o json` whenever the command has it. An error of the command is an error of the tool, with
+its message, so that the agent can correct its call.
+
+| Choice | Reason |
+|---|---|
+| A chosen list, `mcpTools` in `internal/cli/mcp_cmd.go` | Each tool takes room in the context of the agent on every request. The list holds what reads and changes an environment and its parts |
+| `login`, `set-bu`, `set-env`, `install`, `add node` left out | They open a browser, change the defaults of the machine or reach a server over SSH |
+| `--file` and `--set` become one `settings` object | An agent without a shell has no file to give; the object goes through a temporary file |
+| No `output` property | The answer is always the JSON of the platform |
+| Positional arguments after `--` | A value starting with a dash is never read as an option |
+| Hints: read-only, write, destructive | Set per entry of the list; `recycle` and `capacity disable` are destructive, so that the application can ask first |
+
+A command added to the list needs its positional arguments named there; the server refuses to
+start when their number differs from the usage line, and the tests of `mcp_test.go` start it.
+
+The same list will back a server over HTTP, hosted by the platform for the agents that cannot
+start a local command. There the session comes from the sign-in of the caller, not from
+`~/.rmia`.
+
 ### rmia login
 
 The CLI signs in the way the console does, authorization code with PKCE (S256). It listens on

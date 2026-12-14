@@ -60,6 +60,26 @@ A user other than root needs `sudo` without password. Every command can be run a
 `--business-unit` and `--org` replace the business unit of `set-bu` for one command. To sign in
 elsewhere than the region of the file, `rmia login` takes `--issuer` and `--api-url`.
 
+## Agents
+
+An agent with a shell uses `rmia` as a person does. [skills/rmia/SKILL.md](skills/rmia/SKILL.md)
+tells it how: check the session with `rmia whoami`, learn each command from its help, read with
+`-o json`, write then apply, and ask before a deletion. For Claude Code, copy the folder
+`skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
+
+An agent without a shell reaches the same commands through the Model Context Protocol. Its
+application starts `rmia mcp serve`, which serves 25 commands as tools over the standard input and
+output, with the session of `rmia login`:
+
+```json
+{ "mcpServers": { "rmia": { "command": "rmia", "args": ["mcp", "serve"] } } }
+```
+
+A tool is one command, named after it (`service_status` for `rmia service status`), described by
+the help of the command and answering what `-o json` prints. The tools read and change
+environments and their parts; signing in, the context of the machine and the commands over SSH
+stay in the terminal.
+
 ## Code
 
 Each package has one job, and the commands reach them through small interfaces, so that each part
@@ -72,6 +92,7 @@ is tested alone and can be replaced without touching the others.
 | `internal/auth` | Browser sign-in with PKCE, device sign-in, storage of the session, renewal of the access token |
 | `internal/config` | `~/.rmia/config.json` and the address of each region |
 | `internal/platform` | Calls to the API of the platform |
+| `internal/mcpserver` | MCP server: turns a list of commands into tools and runs them in the process |
 | `internal/remote` | `Runner` interface, SSH implementation, sudo wrapper, file helpers |
 | `internal/k3s` | Installation of a k3s server as a list of steps over a `Runner` |
 | `internal/kubeconfig` | Kubeconfig of k3s moved to the public address and renamed |

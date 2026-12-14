@@ -59,6 +59,7 @@ servers, rmia install k3s comes first.`,
 		newStreamCommand(d),
 		newSecretCommand(d),
 		newConfigCommand(d),
+		newMCPCommand(d),
 		newVersionCommand(d),
 	)
 	return root

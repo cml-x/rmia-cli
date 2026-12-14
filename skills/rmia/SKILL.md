@@ -1,0 +1,110 @@
+---
+name: rmia
+description: Operate RMIA Platform with the rmia command line, which does what the console does through the same API. Use it to read or change clusters, targets, environments, their services (RMIA Integration Engine, RMIA Event Streams, Log Exporter, Secret Service), private links, network policies, log flows, capacities and projects, or when the user mentions rmia, RMIA Platform, a business unit or an environment of the platform.
+---
+
+# Operating RMIA Platform with rmia
+
+`rmia` acts with the rights of the signed-in user, in one organization, one business unit and one
+environment. What it creates is what the console shows.
+
+## Before the first command
+
+1. Run `rmia whoami`. It prints the user, the region, the organization, the business unit and the
+   environment, and changes nothing.
+2. If it answers `not signed in`, ask the user to run `rmia login` themselves: the sign-in opens
+   their browser. Do not read `~/.rmia/credentials.json`.
+3. If the business unit or the environment is missing, or is another one than the user named, pass
+   `--business-unit <id>` and `--env <name>` on each command. `rmia set-bu` and `rmia set-env`
+   change the default of the user's machine: run them only when the user asks.
+
+## Learn a command from its help
+
+The help is the manual, and it is kept complete by a test. Read it before a command you have not
+used in this session, instead of guessing its options.
+
+```sh
+rmia --help                     # the groups of commands
+rmia service --help             # the commands of a group
+rmia service apply --help       # one command
+```
+
+The help of a command carries the same lines every time:
+
+| Line | What it tells you |
+|---|---|
+| `Needs` | what must be in place first: the sign-in, the business unit, the environment, a prior command |
+| `Writes` | what the command changes; `nothing` for a command that only reads |
+| `Prints` | what it shows |
+| `Again` | whether running it a second time is safe |
+| `Next` | the command that usually follows |
+
+A required option ends its description with `(required)`.
+
+## Reading
+
+Every list and status command takes `-o json`, the answer of the platform as it is. Use it
+whenever you act on the result, and keep the text output for what you show to the user.
+
+A state has a label and a signal, the ones of the console:
+
+| Signal | Meaning |
+|---|---|
+| green | ready |
+| orange | not ready; a reason comes with it |
+| red | failed; the message of the failed step comes with it |
+| gray | deploying, or not activated |
+
+Start from the widest view and go down only where a signal is not green:
+
+```sh
+rmia env status -o json                           # the environment and each of its parts
+rmia service status integration-engine -o json    # one part
+rmia app workflow service/integration-engine      # the steps of its deployment
+rmia app instances service/integration-engine     # its instances
+```
+
+A part of an environment is named `<kind>/<name>` for `rmia capacity` and `rmia app`:
+`service/<service>`, `link/<link>`, `policy/<policy>`, `destination/<name>`.
+
+## Changing
+
+A change is written first, then deployed. Nothing reaches the cluster before `apply`.
+
+```sh
+rmia service set logging --set <key>=<value>      # write
+rmia service apply logging --wait 5m              # deploy and follow until it settles
+rmia service status logging -o json               # confirm the state
+```
+
+Settings are given as the console's form writes them: `--file <settings.json>`, then `--set
+key=value`, where a dotted key reaches into an object. The fields of a capacity are listed by
+`rmia capacity show <kind>/<name> <capacity>`.
+
+Give `--wait` a duration on `apply` when the next step depends on the result. If it runs out, the
+deployment goes on: follow it with the `status` command and do not apply a second time.
+
+## Ask before these
+
+These commands take down or remove something. State what will be lost, then wait for the user's
+agreement, even when the request seems to imply it:
+
+- `delete`, in every group; a deleted project loses its code, its history and its releases;
+- `recycle`, which takes down what a part deployed and keeps its settings;
+- `rmia capacity disable`, which removes a capacity with its settings;
+- `rmia disable <addon>`;
+- `rmia project push --delete`; run it with `--dry-run` first and show the list.
+
+`--yes` stands for the user's confirmation. Add it only once they have given it.
+
+## Commands that reach servers
+
+`rmia install k3s`, `rmia install private-link` and `rmia add node` change a host over SSH. Run
+them only on a host the user named in this conversation. A host absent from `known_hosts` is
+refused: give the key to the user to check, and do not add `--accept-new-host` on your own.
+
+## When a command fails
+
+Show the message as it is: it names what is missing and often the command to run. A refusal for
+lack of rights is the platform's answer for this user, and another command will not get around
+it. Report it and stop.
