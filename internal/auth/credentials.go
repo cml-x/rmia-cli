@@ -17,6 +17,18 @@ type Credentials struct {
 	IDToken      string         `json:"idToken,omitempty"`
 	TokenType    string         `json:"tokenType,omitempty"`
 	Expiry       time.Time      `json:"expiry"`
+	// Claims are those of the user when they do not come from an ID token: the hosted MCP
+	// server reads them from the sign-in service with the access token of the caller.
+	Claims map[string]any `json:"-"`
+}
+
+// UserClaims are the claims of the user, for display only.
+func (c Credentials) UserClaims() map[string]any {
+	if c.Claims != nil {
+		return c.Claims
+	}
+	claims, _ := Claims(c.IDToken)
+	return claims
 }
 
 func (c Credentials) token() *oauth2.Token {

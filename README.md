@@ -98,6 +98,7 @@ is tested alone and can be replaced without touching the others.
 | `internal/config` | `~/.rmia/config.json` and the address of each region |
 | `internal/platform` | Calls to the API of the platform |
 | `internal/mcpserver` | MCP server: turns a list of commands into tools and runs them in the process |
+| `hosted` | The same MCP server over HTTP, on the token of each caller; the only package other modules import |
 | `internal/remote` | `Runner` interface, SSH implementation, sudo wrapper, file helpers |
 | `internal/k3s` | Installation of a k3s server as a list of steps over a `Runner` |
 | `internal/kubeconfig` | Kubeconfig of k3s moved to the public address and renamed |

@@ -15,6 +15,16 @@ const (
 	orgNameClaim = "urn:zitadel:iam:user:resourceowner:name"
 )
 
+// OrganizationOf is the organization of a user, from the claims of the sign-in service, or nil
+// when they do not carry it.
+func OrganizationOf(claims map[string]any) *config.Named {
+	org := claim(claims, orgIDClaim)
+	if org == "" {
+		return nil
+	}
+	return &config.Named{ID: org, Name: claim(claims, orgNameClaim)}
+}
+
 func newLoginCommand(d Deps) *cobra.Command {
 	var issuer, apiURL string
 	var noBrowser bool
@@ -127,7 +137,7 @@ func newWhoamiCommand(d Deps) *cobra.Command {
 }
 
 func printWhoami(w io.Writer, creds auth.Credentials, c config.Context) {
-	claims, _ := auth.Claims(creds.IDToken)
+	claims := creds.UserClaims()
 	user := config.FirstOf(claim(claims, "email"), claim(claims, "preferred_username"), claim(claims, "sub"), "unknown user")
 	fmt.Fprintf(w, "User           %s\n", user)
 	fmt.Fprintf(w, "Region         %s (%s)\n", config.FirstOf(c.Region, "default"), c.PlatformURL)

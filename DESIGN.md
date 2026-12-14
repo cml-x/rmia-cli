@@ -144,9 +144,18 @@ A command added to the list needs its positional arguments named there; the serv
 start when their number differs from the usage line, and the tests of `mcp_test.go` start it. A
 family has its description written in the list, since the help of each kind names its own.
 
-The same list will back a server over HTTP, hosted by the platform for the agents that cannot
-start a local command. There the session comes from the sign-in of the caller, not from
-`~/.rmia`.
+The same list backs a server over HTTP, for the agents that cannot start a local command. The
+package `hosted`, the only one outside `internal`, gives its handler; the app that deploys it is
+`console-ui/apps/mcp`, which only reads where to listen and which platform to serve.
+
+| Choice | Reason |
+|---|---|
+| A server built per request, over the token of its caller | Nothing is shared between two users. The token stands for the files of `~/.rmia`: it is the session, and the context holds the organization only |
+| No business unit and no environment kept | The server has no session; the agent gives `business_unit` and `env` on each call, and the instructions of the server say so |
+| The token is checked by asking the sign-in service who it belongs to | Works with a token that is not a JWT; the answer is kept one minute, and gives `whoami` the user and the organization |
+| The token goes to the API as it is | The API applies the rights of the user, as for the console; the server holds no credential of its own |
+| 401 with the address of `/.well-known/oauth-protected-resource` | It is how an MCP client learns where to sign in (RFC 9728) |
+| The settings come from `<platform>/api/cli` | The same source as the CLI: sign-in service, API and scopes, per region |
 
 ### rmia login
 

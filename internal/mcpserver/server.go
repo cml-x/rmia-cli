@@ -66,10 +66,21 @@ type Member struct{ Value, Command string }
 // once per tool call: a cobra command keeps the options of its last run.
 type Root func(out io.Writer) *cobra.Command
 
-const instructions = `These tools are commands of the rmia CLI of RMIA Platform: service_status is rmia service status. They act with the rights of the user signed in on this machine, and what they create is what the console shows.
+// Local are the instructions of a server started on the machine of the user, with the session
+// and the context of rmia login, set-bu and set-env.
+const Local = `These tools are commands of the rmia CLI of RMIA Platform: service_status is rmia service status. They act with the rights of the user signed in on this machine, and what they create is what the console shows.
 
 Call whoami first: it gives the business unit and the environment the other tools act in. business_unit and env change them for one call. If it answers "not signed in", ask the user to run rmia login in a terminal.
+` + common
 
+// Hosted are the instructions of a server reached over HTTP, where each call carries the
+// session of its caller and no context is kept between two calls.
+const Hosted = `These tools are commands of the rmia CLI of RMIA Platform: service_status is rmia service status. They act with the rights of the signed-in user, and what they create is what the console shows.
+
+Nothing is kept between two calls: give business_unit, the id of the business unit, on every call, and env, the name or the alias of the environment, on every call that acts in an environment. Ask the user for the business unit when they did not name it; env_list gives the environments of a business unit. whoami gives the user and the organization.
+` + common
+
+const common = `
 A state has a label and a signal: green ready, orange not ready, red failed, gray deploying or not activated. A change is written first (service_set, capacity_enable, resource_set) and reaches the cluster with the apply tool of the part. Integrations, API objects and messaging objects go through the resource_ tools, with their kind. Ask the user before a tool that takes something down or removes it.`
 
 const (
@@ -78,8 +89,9 @@ const (
 	kindProperty        = "kind"
 )
 
-// New builds a server with one tool per entry and one per family.
-func New(version string, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
+// New builds a server with one tool per entry and one per family, and the instructions given,
+// Local or Hosted.
+func New(version, instructions string, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}

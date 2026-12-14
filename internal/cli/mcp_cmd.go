@@ -3,6 +3,7 @@ package cli
 import (
 	"io"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
 	"github.com/cml-x/rmia-cli/internal/mcpserver"
@@ -185,6 +186,12 @@ func commandsFor(d Deps) mcpserver.Root {
 	}
 }
 
+// NewMCPServer builds the MCP server of rmia over the collaborators given: those of the machine
+// for rmia mcp serve, those of one caller for the hosted server.
+func NewMCPServer(d Deps, instructions string) (*mcp.Server, error) {
+	return mcpserver.New(d.Version, instructions, commandsFor(d), mcpTools, mcpFamilies())
+}
+
 func newMCPCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mcp",
@@ -223,7 +230,7 @@ Again:    safe; each application starts its own server.`,
 		Example: "  rmia mcp serve",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			server, err := mcpserver.New(d.Version, commandsFor(d), mcpTools, mcpFamilies())
+			server, err := NewMCPServer(d, mcpserver.Local)
 			if err != nil {
 				return err
 			}

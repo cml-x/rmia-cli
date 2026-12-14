@@ -15,7 +15,7 @@ import (
 // agentOf connects a client to the MCP server of rmia, as an agent's application does.
 func agentOf(t *testing.T, d Deps) *mcp.ClientSession {
 	t.Helper()
-	server, err := mcpserver.New("test", commandsFor(d), mcpTools, mcpFamilies())
+	server, err := NewMCPServer(d, mcpserver.Local)
 	if err != nil {
 		t.Fatal(err)
 	}
