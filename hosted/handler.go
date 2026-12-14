@@ -39,8 +39,14 @@ type Config struct {
 	// Key seals what the server hands out during a sign-in: 32 bytes, the same on every
 	// instance. Needed with ClientID.
 	Key []byte
-	// HTTP makes the calls to the platform; a client with a timeout of 60 seconds when nil.
+	// HTTP makes the calls to the platform; when nil, a client with a timeout of 60 seconds that
+	// keeps its connections to the platform open.
 	HTTP *http.Client
+	// MaxAtOnce is how many calls of agents are served together, 256 when zero. One over is
+	// answered 503 with the time to wait.
+	MaxAtOnce int
+	// MaxBody is the size in bytes a call of an agent may have, 8 MiB when zero.
+	MaxBody int64
 }
 
 const (
@@ -66,7 +72,7 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		return nil, fmt.Errorf("the public address %q is not a URL", cfg.PublicURL)
 	}
 	if cfg.HTTP == nil {
-		cfg.HTTP = &http.Client{Timeout: 60 * time.Second}
+		cfg.HTTP = platformClient()
 	}
 	cfg.HTTP = carrying(cfg.HTTP)
 	read, cancel := context.WithTimeout(ctx, settingsReads)
@@ -105,7 +111,7 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 	})
 
 	welcome := home(public+Path, strings.TrimRight(cfg.PlatformURL, "/"))
-	served := signedIn(endpoint)
+	served := bounded(signedIn(endpoint), cfg.MaxAtOnce, cfg.MaxBody)
 	mux.Handle(metadataPath, metadata)
 	mux.Handle(Path+wellKnown+metadataName, metadata)
 	// A person who opens the address of the endpoint in a browser reads what it is for.

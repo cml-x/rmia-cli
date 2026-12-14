@@ -24,6 +24,10 @@ type platformOf struct {
 	calls []string
 	// exchanged is the form the token address of the sign-in service received last.
 	exchanged url.Values
+	// checks counts the times the sign-in service was asked whose token it is.
+	checks int
+	// held, when set, keeps the API from answering until it is closed.
+	held chan struct{}
 }
 
 const goodToken = "token-of-ops"
@@ -54,6 +58,9 @@ func newPlatform(t *testing.T) *platformOf {
 		answer(w, map[string]any{"access_token": goodToken, "token_type": "Bearer", "expires_in": 3600, "refresh_token": "renew-1"})
 	})
 	mux.HandleFunc("/oidc/v1/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		p.checks++
+		p.mu.Unlock()
 		if r.Header.Get("Authorization") != "Bearer "+goodToken {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -67,6 +74,9 @@ func newPlatform(t *testing.T) *platformOf {
 		p.mu.Lock()
 		p.calls = append(p.calls, r.Header.Get("Authorization")+" "+r.URL.RawQuery+" "+strings.Join(r.Header.Values("X-Project"), ","))
 		p.mu.Unlock()
+		if p.held != nil {
+			<-p.held
+		}
 		answer(w, map[string]any{"envs": []any{map[string]any{"name": "nabc", "alias": "production", "type": "production"}}})
 	})
 	p.Server = httptest.NewServer(mux)

@@ -11,9 +11,14 @@ import (
 	"time"
 
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
+	"golang.org/x/sync/singleflight"
 )
 
-const claimsKey = "claims"
+const (
+	claimsKey = "claims"
+	// asksFor is how long a check with the sign-in service may take.
+	asksFor = 30 * time.Second
+)
 
 // userinfo checks an access token by asking the sign-in service who it belongs to. A token it
 // knows is trusted for a minute, so that the calls of one conversation ask once.
@@ -22,6 +27,8 @@ type userinfo struct {
 
 	mu       sync.Mutex
 	verified map[[32]byte]verifiedToken
+	// asking holds the checks under way, so that the calls an agent sends together ask once.
+	asking singleflight.Group
 }
 
 type verifiedToken struct {
@@ -38,6 +45,23 @@ func (u *userinfo) verify(ctx context.Context, token string, _ *http.Request) (*
 	if ok && now.Before(known.until) {
 		return known.info, nil
 	}
+	// The check outlives the call that started it: the others wait for its answer.
+	asked := u.asking.DoChan(string(key[:]), func() (any, error) {
+		return u.ask(context.WithoutCancel(ctx), token, key)
+	})
+	select {
+	case answer := <-asked:
+		info, _ := answer.Val.(*mcpauth.TokenInfo)
+		return info, answer.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (u *userinfo) ask(ctx context.Context, token string, key [32]byte) (*mcpauth.TokenInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, asksFor)
+	defer cancel()
+	now := time.Now()
 	found, err := u.signIn.discover(ctx)
 	if err != nil {
 		return nil, err
