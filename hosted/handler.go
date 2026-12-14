@@ -100,6 +100,7 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 	mux.Handle(metadataPath, metadata)
 	mux.Handle(metadataPath+Path, metadata)
 	mux.Handle(Path, signedIn(endpoint))
+	mux.HandleFunc("GET /{$}", home(public+Path, strings.TrimRight(cfg.PlatformURL, "/")))
 	mux.HandleFunc(healthPath, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
 	})

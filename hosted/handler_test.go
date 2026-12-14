@@ -399,3 +399,25 @@ func TestASignInIsRefusedWhenItIsNotTheUsersOwn(t *testing.T) {
 		t.Errorf("a client id was exchanged as a code: %d", resp.StatusCode)
 	}
 }
+
+func TestTheAddressOfTheServerSaysWhatToAddToAnApplication(t *testing.T) {
+	p := newPlatform(t)
+	server := hostedOn(t, p)
+	resp, err := http.Get(server.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	page, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), server.URL+Path) || !strings.Contains(string(page), p.URL) {
+		t.Fatalf("%d\n%s", resp.StatusCode, page)
+	}
+	other, err := http.Get(server.URL + "/elsewhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Body.Close()
+	if other.StatusCode != http.StatusNotFound {
+		t.Errorf("an address the server does not have answered %d", other.StatusCode)
+	}
+}
