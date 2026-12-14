@@ -182,7 +182,7 @@ func inline(w io.Writer, d *detail) (string, bool) {
 			if !f.scalar() {
 				return "", false
 			}
-			if f.value == nil {
+			if f.empty() {
 				continue
 			}
 			parts = append(parts, words(k)+" "+f.text())
@@ -381,21 +381,52 @@ func conditionsSummary(conditions *detail, hint string) string {
 // printConditions writes each condition with its state, then its message, one sentence a line.
 func printConditions(w io.Writer, conditions *detail) {
 	fmt.Fprintln(w, "\nConditions")
+	heads := make([]string, len(conditions.items))
 	width := 0
-	for _, c := range conditions.items {
-		width = max(width, len(c.field("type").text()))
+	for i, c := range conditions.items {
+		heads[i] = mark(w, conditionSignal(c), c.field("type").text())
+		width = max(width, visibleLen(heads[i]))
 	}
-	for _, c := range conditions.items {
-		head := mark(w, conditionSignal(c), fmt.Sprintf("%-*s", width, c.field("type").text()))
+	for i, c := range conditions.items {
 		status := c.field("status").text()
 		if r := c.field("reason").text(); r != "" {
 			status += " · " + r
 		}
-		fmt.Fprintf(w, "  %s   %s\n", head, status)
-		for _, sentence := range strings.Split(c.field("message").text(), "; ") {
-			if sentence = strings.TrimSpace(sentence); sentence != "" {
-				fmt.Fprintf(w, "      %s\n", sentence)
+		fmt.Fprintf(w, "  %s%s   %s\n", heads[i], strings.Repeat(" ", width-visibleLen(heads[i])), status)
+		for _, sentence := range messageLines(c.field("message").text()) {
+			fmt.Fprintf(w, "      %s\n", sentence)
+		}
+	}
+}
+
+var colourCodes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+func visibleLen(text string) int {
+	return len([]rune(colourCodes.ReplaceAllString(text, "")))
+}
+
+// escapedBreaks are the line breaks a log written as JSON leaves in a message: \n and \t as text.
+var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n", `\t`, "    ", `\…`, "…")
+
+// messageLines splits a message of the platform into the lines it was written in: its sentences
+// joined by "; ", and the lines of a stack trace.
+func messageLines(message string) []string {
+	var lines []string
+	for _, part := range strings.Split(escapedBreaks.Replace(message), "\n") {
+		for _, sentence := range strings.Split(part, "; ") {
+			if sentence = strings.TrimRight(sentence, " "); strings.TrimSpace(sentence) != "" {
+				lines = append(lines, sentence)
 			}
 		}
 	}
+	return lines
+}
+
+// shortLine writes a message on one line of at most limit characters.
+func shortLine(message string, limit int) string {
+	flat := strings.Join(strings.Fields(escapedBreaks.Replace(message)), " ")
+	if runes := []rune(flat); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return flat
 }

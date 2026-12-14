@@ -9,7 +9,7 @@ import (
 
 // The details of an integration and of a gateway, as the console answers them.
 const integrationDetails = `{"phase":"Running","replicas":"1/1 ready","readyReplicas":1,
- "source":{"kind":"git","name":"orders","refKind":"tag","ref":"v1.0.0"},
+ "source":{"kind":"git","name":"orders","url":"","refKind":"tag","ref":"v1.0.0"},
  "dependencies":["camel:micrometer","mvn:io.quarkus:quarkus-logging-json"],
  "conditions":[
   {"type":"Ready","status":"True","reason":"DeploymentReady","message":"1/1 ready replicas","signal":"green"},
@@ -80,5 +80,52 @@ func TestKeysAreWrittenAsWords(t *testing.T) {
 		if got := words(key); got != want {
 			t.Errorf("words(%q) = %q, want %q", key, got, want)
 		}
+	}
+}
+
+func TestDetailsLeaveOutEmptyFields(t *testing.T) {
+	out := detailsOf(t, `{"source":{"kind":"inline","name":"orders.yaml","url":"","refKind":"","ref":""}}`, false)
+	mustSay(t, out, "source kind inline · name orders.yaml\n")
+	if strings.Contains(out, "url") || strings.Contains(out, "ref") {
+		t.Errorf("empty fields are shown:\n%s", out)
+	}
+}
+
+// A stack trace that a log written as JSON leaves in a message: its line breaks are text.
+const stackMessage = `container integration stopped (exit code 1): Failed to start route\n\tat org.apache.camel.Service.start(Service.java:12)\n\tat org.apache.camel.Main.run(Main.java:3)\…`
+
+func TestMessagesOfThePlatformAreSplitIntoTheirLines(t *testing.T) {
+	lines := messageLines(stackMessage + "; second sentence")
+	want := []string{
+		"container integration stopped (exit code 1): Failed to start route",
+		"    at org.apache.camel.Service.start(Service.java:12)",
+		"    at org.apache.camel.Main.run(Main.java:3)…",
+		"second sentence",
+	}
+	if strings.Join(lines, "|") != strings.Join(want, "|") {
+		t.Errorf("messageLines = %q, want %q", lines, want)
+	}
+	short := shortLine(stackMessage, 60)
+	if len([]rune(short)) != 60 || strings.Contains(short, `\n`) || !strings.HasSuffix(short, "…") {
+		t.Errorf("shortLine = %q", short)
+	}
+}
+
+func TestVerboseConditionsAreAligned(t *testing.T) {
+	var out bytes.Buffer
+	printDetails(&out, []byte(`{"conditions":[
+		{"type":"Ready","status":"False","reason":"Error","message":"stopped","signal":"red"},
+		{"type":"LoggingTraitInfo","status":"True","reason":"TraitConfiguration","message":"deprecated","signal":"orange"}]}`), true, "")
+	var columns []int
+	for _, line := range strings.Split(out.String(), "\n") {
+		if i := strings.Index(line, "   True"); i > 0 {
+			columns = append(columns, i)
+		}
+		if i := strings.Index(line, "   False"); i > 0 {
+			columns = append(columns, i)
+		}
+	}
+	if len(columns) != 2 || columns[0] != columns[1] {
+		t.Errorf("the states of the conditions are not aligned:\n%s", out.String())
 	}
 }

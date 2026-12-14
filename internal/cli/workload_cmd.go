@@ -397,7 +397,17 @@ func printView(w io.Writer, k workloadKind, v view, platformURL string, verbose 
 		fmt.Fprintf(w, "  revision     %s (version %v)\n", v.Revision.Name, v.Revision.Version)
 	}
 	for _, problem := range v.Problems {
-		fmt.Fprintf(w, "  problem      %s\n", problem)
+		if !verbose {
+			fmt.Fprintf(w, "  problem      %s\n", shortLine(problem, 160))
+			continue
+		}
+		for i, line := range messageLines(problem) {
+			label := "problem"
+			if i > 0 {
+				label = ""
+			}
+			fmt.Fprintf(w, "  %-12s %s\n", label, line)
+		}
 	}
 	printDetails(w, v.Details, verbose, fmt.Sprintf("%s status %s --verbose", k.path, v.Name))
 	if len(v.Components) > 0 {
@@ -405,7 +415,7 @@ func printView(w io.Writer, k workloadKind, v view, platformURL string, verbose 
 		tw := table(w)
 		fmt.Fprintln(tw, "  NAME\tTYPE\tSTATE\tCAPACITIES\tMESSAGE")
 		for _, c := range v.Components {
-			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", c.Name, c.Type, mark(w, c.Signal, c.Label), orDash(strings.Join(c.Capacities, ", ")), orDash(c.Message))
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", c.Name, c.Type, mark(w, c.Signal, c.Label), orDash(strings.Join(c.Capacities, ", ")), orDash(shortLine(c.Message, 80)))
 		}
 		tw.Flush()
 	}
