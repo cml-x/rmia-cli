@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
-	"html/template"
 	"io"
 	"net/http"
 	"net/url"
@@ -135,12 +134,15 @@ func redirectAllowed(address string) bool {
 	case "https":
 		return u.Host != ""
 	case "http":
-		host := u.Hostname()
-		return host == "localhost" || host == "127.0.0.1" || host == "::1"
+		return loopback(u.Hostname())
 	case "javascript", "data", "file", "vbscript", "blob", "about":
 		return false
 	}
 	return true
+}
+
+func loopback(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 func (b *broker) register(w http.ResponseWriter, r *http.Request) {
@@ -185,36 +187,6 @@ func (b *broker) register(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var consentPage = template.Must(template.New("consent").Parse(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in to RMIA Platform</title>
-<style>
-body { margin: 0; font-family: "IBM Plex Sans", system-ui, sans-serif; background: #f4f4f4; color: #161616; }
-main { max-width: 30rem; margin: 10vh auto; padding: 2rem; background: #ffffff; border-top: 4px solid #0f62fe; }
-h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 1rem; }
-p { line-height: 1.5; margin: 0 0 1rem; }
-code { font-family: "IBM Plex Mono", monospace; background: #f4f4f4; padding: 0 .25rem; overflow-wrap: anywhere; }
-button { font: inherit; color: #ffffff; background: #0f62fe; border: 0; padding: .75rem 1rem; cursor: pointer; }
-button:hover { background: #0353e9; }
-button:focus-visible { outline: 2px solid #161616; outline-offset: 2px; }
-</style>
-</head>
-<body>
-<main>
-<h1>An application asks to act on RMIA Platform in your name</h1>
-<p>{{if .Name}}<strong>{{.Name}}</strong>{{else}}An application{{end}} will be able to read and change what your account can, through the tools of RMIA Platform.</p>
-<p>After you sign in, you are sent back to <code>{{.Return}}</code>. Continue only if you started this from that application.</p>
-<form method="post" action="{{.Action}}">
-<input type="hidden" name="request" value="{{.Request}}">
-<button type="submit">Continue to sign in</button>
-</form>
-</main>
-</body>
-</html>`))
-
 func plainError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
@@ -251,7 +223,7 @@ func (b *broker) showAsk(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var app client
 	if err := b.seals.open(q.Get("client_id"), "client", &app); err != nil {
-		plainError(w, http.StatusBadRequest, "This application is not registered with this server.")
+		stop(w, r, http.StatusBadRequest, errNotRegistered)
 		return
 	}
 	redirect := q.Get("redirect_uri")
@@ -260,7 +232,7 @@ func (b *broker) showAsk(w http.ResponseWriter, r *http.Request) {
 		registered = registered || address == redirect
 	}
 	if !registered {
-		plainError(w, http.StatusBadRequest, "The return address is not one this application registered.")
+		stop(w, r, http.StatusBadRequest, errReturnAddress)
 		return
 	}
 	if q.Get("response_type") != "code" || q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256" {
@@ -276,7 +248,7 @@ func (b *broker) showAsk(w http.ResponseWriter, r *http.Request) {
 	if nonce == "" {
 		drawn, err := random()
 		if err != nil {
-			plainError(w, http.StatusInternalServerError, "The sign-in could not start.")
+			stop(w, r, http.StatusInternalServerError, errCouldNotStart)
 			return
 		}
 		nonce = drawn
@@ -286,44 +258,63 @@ func (b *broker) showAsk(w http.ResponseWriter, r *http.Request) {
 		Redirect: redirect, State: q.Get("state"), Challenge: q.Get("code_challenge"), Nonce: nonce,
 	})
 	if err != nil {
-		plainError(w, http.StatusInternalServerError, "The sign-in could not start.")
+		stop(w, r, http.StatusInternalServerError, errCouldNotStart)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: consentName, Value: nonce, Path: authorizePath, MaxAge: int(askFor.Seconds()),
 		HttpOnly: true, Secure: strings.HasPrefix(b.public, "https://"), SameSite: http.SameSiteLaxMode,
 	})
-	back, _ := url.Parse(redirect)
-	shown := back.Scheme + "://" + back.Host
-	if back.Host == "" {
-		shown = back.Scheme + ":"
+	t := wordsFor(r)
+	p := t.shell(t.connectUnnamed)
+	p.Text = []string{t.rightsUnnamed}
+	if name := strings.TrimSpace(app.Name); name != "" {
+		p = t.shell(strings.Replace(t.connect, "%s", name, 1))
+		p.Text = []string{strings.Replace(t.rights, "%s", name, 1)}
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+b.signIn.issuer+"; frame-ancestors 'none'")
-	_ = consentPage.Execute(w, map[string]string{"Name": app.Name, "Return": shown, "Action": authorizePath, "Request": request})
+	p.From = t.origin(redirect)
+	p.Action, p.Request, p.Cancel, p.Continue = authorizePath, request, t.cancel, t.proceed
+	// A browser applies form-action to each address the form leads to: the sign-in service, then
+	// the application when the user cancels or is already signed in.
+	show(w, http.StatusOK, p, "'self' "+b.signIn.issuer+" "+originOf(redirect))
+}
+
+// originOf gives the origin of a return address, as a content security policy names it.
+func originOf(redirect string) string {
+	back, err := url.Parse(redirect)
+	if err != nil {
+		return ""
+	}
+	if back.Host == "" {
+		return back.Scheme + ":"
+	}
+	return back.Scheme + "://" + back.Host
 }
 
 func (b *broker) startSignIn(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 	var asked ask
 	if err := b.seals.open(r.PostFormValue("request"), "ask", &asked); err != nil {
-		plainError(w, http.StatusBadRequest, "This sign-in is no longer valid. Start again from the application.")
+		stop(w, r, http.StatusBadRequest, errExpired)
 		return
 	}
 	cookie, err := r.Cookie(consentName)
 	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(asked.Nonce)) != 1 {
-		plainError(w, http.StatusBadRequest, "This sign-in was not started from this browser. Start again from the application.")
+		stop(w, r, http.StatusBadRequest, errOtherBrowser)
+		return
+	}
+	if r.PostFormValue("decision") == "cancel" {
+		b.back(w, r, asked.Redirect, asked.State, url.Values{"error": {"access_denied"}, "error_description": {"the user did not connect the application"}})
 		return
 	}
 	found, err := b.signIn.discover(r.Context())
 	if err != nil || found.Authorization == "" {
-		plainError(w, http.StatusBadGateway, "The sign-in service cannot be reached.")
+		stop(w, r, http.StatusBadGateway, errSignInService)
 		return
 	}
 	verifier, err := random()
 	if err != nil {
-		plainError(w, http.StatusInternalServerError, "The sign-in could not start.")
+		stop(w, r, http.StatusInternalServerError, errCouldNotStart)
 		return
 	}
 	state, err := b.seals.seal(underWay{
@@ -331,12 +322,12 @@ func (b *broker) startSignIn(w http.ResponseWriter, r *http.Request) {
 		Redirect: asked.Redirect, State: asked.State, Challenge: asked.Challenge, Verifier: verifier,
 	})
 	if err != nil {
-		plainError(w, http.StatusInternalServerError, "The sign-in could not start.")
+		stop(w, r, http.StatusInternalServerError, errCouldNotStart)
 		return
 	}
 	to, err := url.Parse(found.Authorization)
 	if err != nil {
-		plainError(w, http.StatusBadGateway, "The sign-in service cannot be reached.")
+		stop(w, r, http.StatusBadGateway, errSignInService)
 		return
 	}
 	q := to.Query()
@@ -355,7 +346,7 @@ func (b *broker) startSignIn(w http.ResponseWriter, r *http.Request) {
 func (b *broker) back(w http.ResponseWriter, r *http.Request, redirect, state string, with url.Values) {
 	to, err := url.Parse(redirect)
 	if err != nil {
-		plainError(w, http.StatusBadRequest, "The return address of the application cannot be read.")
+		stop(w, r, http.StatusBadRequest, errUnreadableBack)
 		return
 	}
 	q := to.Query()
@@ -375,7 +366,7 @@ func (b *broker) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var started underWay
 	if err := b.seals.open(q.Get("state"), "sign-in", &started); err != nil {
-		plainError(w, http.StatusBadRequest, "This sign-in is no longer valid. Start again from the application.")
+		stop(w, r, http.StatusBadRequest, errExpired)
 		return
 	}
 	if failure := q.Get("error"); failure != "" {

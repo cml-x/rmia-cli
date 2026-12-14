@@ -256,7 +256,7 @@ func asked(t *testing.T, user *http.Client, address, clientID string) string {
 	defer resp.Body.Close()
 	page, _ := io.ReadAll(resp.Body)
 	found := requestField.FindSubmatch(page)
-	if resp.StatusCode != http.StatusOK || found == nil || !strings.Contains(string(page), "Desk Agent") || !strings.Contains(string(page), "https://agent.example.com") {
+	if resp.StatusCode != http.StatusOK || found == nil || !strings.Contains(string(page), "Desk Agent") || !strings.Contains(string(page), "agent.example.com") {
 		t.Fatalf("the page answered %d:\n%s", resp.StatusCode, page)
 	}
 	return string(found[1])
@@ -438,5 +438,41 @@ func TestAPageOpenedTwiceInABrowserIsConfirmedFromEither(t *testing.T) {
 		if resp.StatusCode != http.StatusSeeOther {
 			t.Errorf("a page of the same browser was refused: %d", resp.StatusCode)
 		}
+	}
+}
+
+func TestAnApplicationOfTheMachineIsNamedWithoutItsAddress(t *testing.T) {
+	p := newPlatform(t)
+	server := brokered(t, p)
+	local := "http://127.0.0.1:53124/callback"
+	clientID := registered(t, server.URL, local)
+	user := browser(t)
+	q := url.Values{
+		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {local},
+		"state": {"agent-state"}, "code_challenge": {s256(agentVerifier)}, "code_challenge_method": {"S256"},
+	}
+	request, _ := http.NewRequest(http.MethodGet, server.URL+authorizePath+"?"+q.Encode(), nil)
+	request.Header.Set("Accept-Language", "fr-FR,fr;q=0.9,en;q=0.8")
+	resp, err := user.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	text := string(page)
+	if !strings.Contains(text, "Connecter Desk Agent") || !strings.Contains(text, "sur cet ordinateur") || strings.Contains(text, "127.0.0.1") {
+		t.Fatalf("the page reads:\n%s", text)
+	}
+
+	// Cancelling sends the user back to the application, which learns that nothing was granted.
+	found := requestField.FindSubmatch(page)
+	resp, err = user.PostForm(server.URL+authorizePath, url.Values{"request": {string(found[1])}, "decision": {"cancel"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	back, _ := url.Parse(resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(back.String(), local) || back.Query().Get("error") != "access_denied" || back.Query().Get("state") != "agent-state" {
+		t.Fatalf("%d, sent to %s", resp.StatusCode, back)
 	}
 }
