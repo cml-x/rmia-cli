@@ -54,7 +54,7 @@ rmia enable otel --cluster paris-1
 | `rmia service`, `rmia link`, `rmia policy`, `rmia log` | Activate, apply, follow, recycle and delete the parts of an environment, as its pages in the console |
 | `rmia capacity` | List, enable and disable the capacities of a part, with the fields of their forms |
 | `rmia app` | Read the KubeVela application behind a part: state, components, resources, pods, endpoints, revisions, workflow, deployments |
-| `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply` |
+| `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply`. `status` shows the page of the console, its details in words and tables; `--verbose` adds the conditions one by one and what a diagnosis needs |
 | `rmia api gateway\|upstream\|instance\|auth-gateway\|group` | The same commands for the objects of API Manager, with the policies the console adds on creation |
 | `rmia stream cluster\|user\|topic` | The same commands for RMIA Event Streams, refused while it is not active in the environment |
 | `rmia secret` | Templates, configurations and their distributions in Secret Manager. Values come from `--file` or `--stdin`, never from the command line; `distribute` sends a configuration to every target of the environment |

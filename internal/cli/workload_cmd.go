@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -360,8 +359,8 @@ type view struct {
 		URL   string `json:"url"`
 		Inner bool   `json:"inner"`
 	} `json:"endpoints"`
-	Details map[string]any `json:"details"`
-	Page    string         `json:"page"`
+	Details json.RawMessage `json:"details"`
+	Page    string          `json:"page"`
 }
 
 // readView asks the console app what the detail page of an object shows, in one call.
@@ -381,7 +380,7 @@ func (k workloadKind) readView(ctx context.Context, d Deps, t target, name strin
 	return raw, v, err
 }
 
-func printView(w io.Writer, k workloadKind, v view, platformURL string) {
+func printView(w io.Writer, k workloadKind, v view, platformURL string, verbose bool) {
 	title := v.Name
 	if v.Alias != "" && v.Alias != v.Name {
 		title = fmt.Sprintf("%s (%s)", v.Alias, v.Name)
@@ -400,17 +399,7 @@ func printView(w io.Writer, k workloadKind, v view, platformURL string) {
 	for _, problem := range v.Problems {
 		fmt.Fprintf(w, "  problem      %s\n", problem)
 	}
-	if len(v.Details) > 0 {
-		keys := make([]string, 0, len(v.Details))
-		for key := range v.Details {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		fmt.Fprintln(w, "\nDetails")
-		for _, key := range keys {
-			fmt.Fprintf(w, "  %-20s %s\n", key, shownValue(v.Details[key]))
-		}
-	}
+	printDetails(w, v.Details, verbose, fmt.Sprintf("%s status %s --verbose", k.path, v.Name))
 	if len(v.Components) > 0 {
 		fmt.Fprintln(w, "\nComponents")
 		tw := table(w)
@@ -462,6 +451,7 @@ func shownValue(value any) string {
 func newWorkloadStatusCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	var out outputFlag
+	var verbose bool
 	cmd := &cobra.Command{
 		Use:     "status <name>",
 		Aliases: []string{"show"},
@@ -470,7 +460,7 @@ func newWorkloadStatusCommand(d Deps, k workloadKind) *cobra.Command {
 			"its state in the environment, the problems the platform reports, the step under way, its last\n"+
 			"revision, what is specific to it, its components, its instances (pods) and its endpoints.",
 			k.needs(), "nothing.", "the reading; with -o json, the whole answer of the console, for agents.", "", ""),
-		Example: "  " + k.path + " status <name>\n  " + k.path + " status <name> -o json",
+		Example: "  " + k.path + " status <name>\n  " + k.path + " status <name> --verbose\n  " + k.path + " status <name> -o json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := s.inEnv(cmd.Context(), d)
@@ -483,11 +473,12 @@ func newWorkloadStatusCommand(d Deps, k workloadKind) *cobra.Command {
 			}
 			c, _ := d.Context.Load()
 			w := cmd.OutOrStdout()
-			return out.print(w, raw, func() { printView(w, k, v, c.PlatformURL) })
+			return out.print(w, raw, func() { printView(w, k, v, c.PlatformURL, verbose) })
 		},
 	}
 	s.bindEnv(cmd)
 	out.bind(cmd)
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "also show how the platform got there: the conditions one by one and the details kept for a diagnosis (text output; -o json gives everything)")
 	return cmd
 }
 
