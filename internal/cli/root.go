@@ -29,6 +29,14 @@ servers, rmia install k3s comes first.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       d.Version,
+		// rmia alone greets a person with the banner, then the help.
+		Run: func(cmd *cobra.Command, _ []string) {
+			fmt.Fprint(cmd.OutOrStdout(), bannerFor(d))
+			_ = cmd.Help()
+		},
+	}
+	if b := bannerFor(d); b != "" {
+		root.SetVersionTemplate(b)
 	}
 	root.SetOut(d.Out)
 	root.SetErr(d.Err)

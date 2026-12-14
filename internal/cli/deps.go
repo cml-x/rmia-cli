@@ -56,6 +56,8 @@ type Deps struct {
 	Out, Err io.Writer
 	Home     string
 	Version  string
+	// Terminal says the output is a terminal a person reads; Color, that it shows colors.
+	Terminal, Color bool
 
 	// BrowserAuth signs in from the browser, answering on the loopback port given (0: any).
 	BrowserAuth func(port int) Authenticator

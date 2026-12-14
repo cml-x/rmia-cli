@@ -55,11 +55,14 @@ func run(ctx context.Context) error {
 	api := func(c auth.Credentials) string { return c.Profile.APIURL }
 	issuer := func(c auth.Credentials) string { return c.Profile.Issuer }
 
+	terminal := term.IsTerminal(int(os.Stdout.Fd()))
 	deps := cli.Deps{
-		Out:     os.Stdout,
-		Err:     os.Stderr,
-		Home:    home,
-		Version: version,
+		Out:      os.Stdout,
+		Err:      os.Stderr,
+		Home:     home,
+		Version:  version,
+		Terminal: terminal,
+		Color:    terminal && os.Getenv("NO_COLOR") == "" && showsColors(os.Stdout),
 		BrowserAuth: func(port int) cli.Authenticator {
 			return auth.BrowserLogin{HTTP: httpClient, Out: os.Stderr, Open: openBrowser, Port: port}
 		},
