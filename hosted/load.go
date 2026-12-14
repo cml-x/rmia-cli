@@ -12,7 +12,8 @@ const (
 	// beyond them opens a connection and closes it.
 	keptPerHost = 64
 	// maxAtOnce is the number of calls of agents served together when Config.MaxAtOnce is zero.
-	maxAtOnce = 256
+	// A call under way holds about 100 KiB, so these hold about 100 MiB.
+	maxAtOnce = 1024
 	// maxBody is the size a call of an agent may have when Config.MaxBody is zero. A call
 	// carries at most the files of a project, given by their content.
 	maxBody = 8 << 20

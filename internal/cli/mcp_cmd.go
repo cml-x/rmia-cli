@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -219,11 +220,26 @@ Again:    refused: it is not bound.`, mcpName),
 	}
 }
 
+// NewSharedMCPServer builds one MCP server for every caller of the hosted server. The tools are
+// read once from the commands; each call runs over the collaborators deps gives for its caller.
+func NewSharedMCPServer(version, instructions string, deps func(context.Context, *mcp.CallToolRequest) (Deps, error)) (*mcp.Server, error) {
+	roots := func(ctx context.Context, req *mcp.CallToolRequest) (mcpserver.Root, error) {
+		d, err := deps(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		// The input is the protocol: nobody is there to answer a question.
+		d.Prompt = nil
+		return commandsFor(d), nil
+	}
+	return mcpserver.Shared(version, instructions, commandsFor(Deps{Version: version}), roots, mcpTools, mcpFamilies())
+}
+
 // commandsFor builds the commands again for one tool call, printing to out.
 func commandsFor(d Deps) mcpserver.Root {
-	return func(out io.Writer) *cobra.Command {
+	return func(out io.Writer, only string) *cobra.Command {
 		d.Out, d.Err = out, io.Discard
-		return NewRootCommand(d)
+		return rootOf(d, only)
 	}
 }
 

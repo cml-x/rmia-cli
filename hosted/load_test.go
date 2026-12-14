@@ -2,10 +2,15 @@ package hosted
 
 import (
 	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -177,4 +182,113 @@ func BenchmarkOneCall(b *testing.B) {
 		}
 		resp.Body.Close()
 	}
+}
+
+// TestLoadByLevels is the load bench of the server: RMIA_LOAD=1 go test ./hosted -run LoadByLevels -v.
+// Each level sends that many calls at the same moment to one server, whose platform takes 200 ms
+// to answer, and prints what failed and the memory the calls held.
+func TestLoadByLevels(t *testing.T) {
+	if os.Getenv("RMIA_LOAD") == "" {
+		t.Skip("set RMIA_LOAD=1 to run the load bench")
+	}
+	p := newPlatform(t)
+	p.slow = 200 * time.Millisecond
+	server := serving(t, p, Config{MaxAtOnce: 100000})
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = 10000
+	// Thousands of connections opened in the same instant overflow the queue of a listening
+	// socket of the machine: the bench dials again, as a gateway in front of the server keeps
+	// its connections open.
+	dialer := &net.Dialer{Timeout: 30 * time.Second}
+	transport.DialContext = func(ctx context.Context, network, address string) (conn net.Conn, err error) {
+		for range 200 {
+			if conn, err = dialer.DialContext(ctx, network, address); err == nil {
+				return conn, nil
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		return nil, err
+	}
+	client := &http.Client{Transport: transport, Timeout: 2 * time.Minute}
+
+	for _, level := range []int{100, 500, 1000} {
+		runtime.GC()
+		var before runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var peak atomic.Uint64
+		done := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case <-done:
+					return
+				case <-time.After(20 * time.Millisecond):
+					var now runtime.MemStats
+					runtime.ReadMemStats(&now)
+					if now.HeapInuse > peak.Load() {
+						peak.Store(now.HeapInuse)
+					}
+				}
+			}
+		}()
+		var wg sync.WaitGroup
+		var failed atomic.Int64
+		var slowest atomic.Int64
+		var mu sync.Mutex
+		reasons := map[string]int{}
+		why := func(reason string) {
+			mu.Lock()
+			reasons[reason]++
+			mu.Unlock()
+		}
+		gate := make(chan struct{})
+		for range level {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				req, _ := http.NewRequest(http.MethodPost, server.URL+Path, strings.NewReader(listEnvironments))
+				req.Header.Set("Authorization", "Bearer "+goodToken)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Accept", "application/json, text/event-stream")
+				<-gate
+				began := time.Now()
+				resp, err := client.Do(req)
+				if err != nil {
+					failed.Add(1)
+					why(firstWords(err.Error()))
+					return
+				}
+				body, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "production") {
+					failed.Add(1)
+					why(resp.Status + " " + firstWords(string(body)))
+				}
+				if took := time.Since(began).Milliseconds(); took > slowest.Load() {
+					slowest.Store(took)
+				}
+			}()
+		}
+		began := time.Now()
+		close(gate)
+		wg.Wait()
+		close(done)
+		held := int64(peak.Load()) - int64(before.HeapInuse)
+		t.Logf("%5d calls at once: %d failed, all served in %d ms, slowest %d ms, heap held %d MiB (%d KiB a call; client and stand-in platform included)",
+			level, failed.Load(), time.Since(began).Milliseconds(), slowest.Load(), held>>20, held/int64(level)>>10)
+		for reason, times := range reasons {
+			t.Logf("        %d x %s", times, reason)
+		}
+	}
+}
+
+func firstWords(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if i := strings.LastIndex(text, ": "); i >= 0 && len(text) > 90 {
+		text = text[i+2:]
+	}
+	if len(text) > 90 {
+		text = text[:90]
+	}
+	return text
 }

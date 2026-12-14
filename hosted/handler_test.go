@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -28,6 +29,8 @@ type platformOf struct {
 	checks int
 	// held, when set, keeps the API from answering until it is closed.
 	held chan struct{}
+	// slow is the time the API takes to answer.
+	slow time.Duration
 }
 
 const goodToken = "token-of-ops"
@@ -77,6 +80,7 @@ func newPlatform(t *testing.T) *platformOf {
 		if p.held != nil {
 			<-p.held
 		}
+		time.Sleep(p.slow)
 		answer(w, map[string]any{"envs": []any{map[string]any{"name": "nabc", "alias": "production", "type": "production"}}})
 	})
 	mux.HandleFunc("POST /api/auth-server/business-units", func(w http.ResponseWriter, r *http.Request) {

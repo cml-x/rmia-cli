@@ -15,6 +15,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/cml-x/rmia-cli/internal/cli"
 )
 
 // The server reports through the OpenTelemetry providers of the process: one span and one line
@@ -153,8 +155,7 @@ func carrying(client *http.Client) *http.Client {
 
 // toolsObserved reports each tool called in a request, under the span of that request, with
 // who called it. It says how the call ended, never what it was given or what it answered.
-func toolsObserved(request context.Context, user, organization string) mcp.Middleware {
-	parent := trace.SpanFromContext(request)
+func toolsObserved() mcp.Middleware {
 	tracer := otel.Tracer(TelemetryScope)
 	logger := otel.GetLoggerProvider().Logger(TelemetryScope)
 
@@ -170,8 +171,13 @@ func toolsObserved(request context.Context, user, organization string) mcp.Middl
 			if len(name) > maxToolName {
 				name = name[:maxToolName]
 			}
-			if !trace.SpanContextFromContext(ctx).IsValid() {
-				ctx = trace.ContextWithSpan(ctx, parent)
+			user, organization := "", ""
+			if extra := req.GetExtra(); extra != nil && extra.TokenInfo != nil {
+				user = extra.TokenInfo.UserID
+				claims, _ := extra.TokenInfo.Extra[claimsKey].(map[string]any)
+				if org := cli.OrganizationOf(claims); org != nil {
+					organization = org.ID
+				}
 			}
 			attrs := []attribute.KeyValue{
 				attribute.String("mcp.method.name", method),

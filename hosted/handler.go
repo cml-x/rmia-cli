@@ -42,7 +42,7 @@ type Config struct {
 	// HTTP makes the calls to the platform; when nil, a client with a timeout of 60 seconds that
 	// keeps its connections to the platform open.
 	HTTP *http.Client
-	// MaxAtOnce is how many calls of agents are served together, 256 when zero. One over is
+	// MaxAtOnce is how many calls of agents are served together, 1024 when zero. One over is
 	// answered 503 with the time to wait.
 	MaxAtOnce int
 	// MaxBody is the size in bytes a call of an agent may have, 8 MiB when zero.
@@ -104,7 +104,13 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		BearerMethodsSupported: []string{"header"},
 		ResourceName:           "RMIA Platform",
 	})
-	endpoint := mcp.NewStreamableHTTPHandler(h.serverFor, &mcp.StreamableHTTPOptions{Stateless: true})
+	// One server for every caller: its tools are read once, and a call runs for who sent it.
+	server, err := cli.NewSharedMCPServer(cfg.Version, mcpserver.Hosted, h.depsOf)
+	if err != nil {
+		return nil, err
+	}
+	server.AddReceivingMiddleware(toolsObserved())
+	endpoint := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
 	signedIn := mcpauth.RequireBearerToken(h.users.verify, &mcpauth.RequireBearerTokenOptions{
 		ResourceMetadataURL:    public + metadataPath,
 		AllowMissingExpiration: true,
@@ -136,14 +142,18 @@ type handler struct {
 	users    *userinfo
 }
 
-// serverFor builds the MCP server of one request, over the session of its caller.
-func (h *handler) serverFor(r *http.Request) *mcp.Server {
-	info := mcpauth.TokenInfoFromContext(r.Context())
-	token := bearer(r)
-	if info == nil || token == "" {
-		return nil
+// depsOf gives the commands of one call the session of its caller: the token the request came
+// with, and what the sign-in service said of it.
+func (h *handler) depsOf(_ context.Context, req *mcp.CallToolRequest) (cli.Deps, error) {
+	extra := req.GetExtra()
+	if extra == nil || extra.TokenInfo == nil {
+		return cli.Deps{}, errNotSignedIn
 	}
-	claims, _ := info.Extra[claimsKey].(map[string]any)
+	token := bearerOf(extra.Header)
+	if token == "" {
+		return cli.Deps{}, errNotSignedIn
+	}
+	claims, _ := extra.TokenInfo.Extra[claimsKey].(map[string]any)
 	session := caller{
 		creds: auth.Credentials{
 			Profile:     config.Profile{Issuer: h.settings.Issuer, APIURL: h.settings.APIURL, Scopes: h.settings.Scopes},
@@ -160,7 +170,7 @@ func (h *handler) serverFor(r *http.Request) *mcp.Server {
 	}
 	api := &platform.Client{BaseURL: h.settings.APIURL, HTTP: h.cfg.HTTP, Tokens: session}
 	signIn := &platform.Client{BaseURL: h.settings.Issuer, HTTP: h.cfg.HTTP, Tokens: session}
-	server, err := cli.NewMCPServer(cli.Deps{
+	return cli.Deps{
 		Out:           io.Discard,
 		Err:           io.Discard,
 		Version:       h.cfg.Version,
@@ -170,21 +180,15 @@ func (h *handler) serverFor(r *http.Request) *mcp.Server {
 		Addons:        func() (cli.AddonSwitch, error) { return api, nil },
 		BusinessUnits: func() (cli.BusinessUnitLister, error) { return signIn, nil },
 		API:           func() (cli.PlatformAPI, error) { return api, nil },
-	}, mcpserver.Hosted)
-	if err != nil {
-		return nil
-	}
-	organization := ""
-	if session.context.Org != nil {
-		organization = session.context.Org.ID
-	}
-	subject, _ := claims["sub"].(string)
-	server.AddReceivingMiddleware(toolsObserved(r.Context(), subject, organization))
-	return server
+	}, nil
 }
 
-func bearer(r *http.Request) string {
-	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
+var errNotSignedIn = errors.New("the call carries no token: sign in again in your application")
+
+func bearer(r *http.Request) string { return bearerOf(r.Header) }
+
+func bearerOf(header http.Header) string {
+	scheme, token, found := strings.Cut(header.Get("Authorization"), " ")
 	if !found || !strings.EqualFold(scheme, "Bearer") {
 		return ""
 	}

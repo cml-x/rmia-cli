@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -69,8 +70,9 @@ type Family struct {
 type Member struct{ Value, Command string }
 
 // Root builds the command tree of rmia, writing what the commands print to out. It is called
-// once per tool call: a cobra command keeps the options of its last run.
-type Root func(out io.Writer) *cobra.Command
+// once per tool call: a cobra command keeps the options of its last run. only names the one
+// command of rmia the call runs, such as service; empty, the tree has them all.
+type Root func(out io.Writer, only string) *cobra.Command
 
 // Local are the instructions of a server started on the machine of the user, with the session
 // and the context of rmia login, set-bu and set-env.
@@ -95,9 +97,19 @@ const (
 	kindProperty        = "kind"
 )
 
+// Roots gives the command tree a call runs in. A server of many callers gives each call the
+// tree of its caller, read from the request.
+type Roots func(ctx context.Context, req *mcp.CallToolRequest) (Root, error)
+
 // New builds a server with one tool per entry and one per family, and the instructions given,
-// Local or Hosted.
+// Local or Hosted. Every call runs in the tree of root.
 func New(version, instructions string, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
+	return Shared(version, instructions, root, func(context.Context, *mcp.CallToolRequest) (Root, error) { return root, nil }, entries, families)
+}
+
+// Shared builds one server for many callers. The tools are read once, from the tree of shape,
+// which runs nothing; a call runs in the tree roots gives for it.
+func Shared(version, instructions string, shape Root, roots Roots, entries []Entry, families []Family) (*mcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
@@ -105,20 +117,20 @@ func New(version, instructions string, root Root, entries []Entry, families []Fa
 		&mcp.Implementation{Name: "rmia", Title: "RMIA Platform", Version: version},
 		&mcp.ServerOptions{Instructions: instructions},
 	)
-	tree := root(io.Discard)
+	tree := shape(io.Discard, "")
 	for _, e := range entries {
 		t, err := toolOfEntry(tree, e)
 		if err != nil {
 			return nil, err
 		}
-		server.AddTool(t.definition(), t.handler(root))
+		server.AddTool(t.definition(), t.handler(roots))
 	}
 	for _, f := range families {
 		t, err := toolOfFamily(tree, f)
 		if err != nil {
 			return nil, err
 		}
-		server.AddTool(t.definition(), t.handler(root))
+		server.AddTool(t.definition(), t.handler(roots))
 	}
 	return server, nil
 }
@@ -127,6 +139,8 @@ func New(version, instructions string, root Root, entries []Entry, families []Fa
 func ServeStdio(ctx context.Context, server *mcp.Server) error {
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
+
+var served sync.Once
 
 type property struct {
 	name, flag, kind, description string
@@ -377,8 +391,12 @@ func schemaOf(p property) map[string]any {
 	return s
 }
 
-func (t *tool) handler(root Root) mcp.ToolHandler {
+func (t *tool) handler(roots Roots) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		root, err := roots(ctx, req)
+		if err != nil {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}, IsError: true}, nil
+		}
 		out, err := t.run(ctx, root, req.Params.Arguments)
 		result := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}}
 		if err != nil {
@@ -405,8 +423,11 @@ func (t *tool) run(ctx context.Context, root Root, raw json.RawMessage) (string,
 	if err != nil {
 		return "", err
 	}
+	// Nobody started a server from the file explorer: cobra looks for it on every run otherwise,
+	// which on Windows lists the processes of the machine.
+	served.Do(func() { cobra.MousetrapHelpText = "" })
 	var out bytes.Buffer
-	cmd := root(&out)
+	cmd := root(&out, argv[0])
 	cmd.SetArgs(argv)
 	err = cmd.ExecuteContext(ctx)
 	return strings.TrimRight(out.String(), "\n"), err

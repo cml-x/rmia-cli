@@ -2,11 +2,67 @@ package cli
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/spf13/cobra"
 )
 
-func NewRootCommand(d Deps) *cobra.Command {
+// topCommands build the commands of rmia, in the order the help lists them.
+func topCommands() []func(Deps) *cobra.Command {
+	return []func(Deps) *cobra.Command{
+		newLoginCommand,
+		newLogoutCommand,
+		newWhoamiCommand,
+		newInstallCommand,
+		newCreateCommand,
+		newAddCommand,
+		newEnableCommand,
+		newDisableCommand,
+		newSetBUCommand,
+		newBUCommand,
+		newSetEnvCommand,
+		newClusterCommand,
+		newTargetCommand,
+		newEnvCommand,
+		newServiceCommand,
+		newLinkCommand,
+		newPolicyCommand,
+		newLogCommand,
+		newCapacityCommand,
+		newProjectCommand,
+		newRouteCommand,
+		newAppCommand,
+		newIntegrationCommand,
+		newGroupCommand,
+		newAPICommand,
+		newStreamCommand,
+		newSecretCommand,
+		newConfigCommand,
+		newMCPCommand,
+		newVersionCommand,
+	}
+}
+
+var (
+	topNamed  sync.Once
+	topByName []string
+)
+
+// topNames are the names of topCommands, read once from commands built for nobody.
+func topNames() []string {
+	topNamed.Do(func() {
+		for _, build := range topCommands() {
+			topByName = append(topByName, build(Deps{}).Name())
+		}
+	})
+	return topByName
+}
+
+func NewRootCommand(d Deps) *cobra.Command { return rootOf(d, "") }
+
+// rootOf builds rmia with every command, or with the one named only: a tool call of the MCP
+// server runs one command, and has no use for the others.
+func rootOf(d Deps, only string) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "rmia",
 		Short: "Install k3s on your servers and register the cluster with RMIA Platform",
@@ -40,38 +96,11 @@ servers, rmia install k3s comes first.`,
 	}
 	root.SetOut(d.Out)
 	root.SetErr(d.Err)
-	root.AddCommand(
-		newLoginCommand(d),
-		newLogoutCommand(d),
-		newWhoamiCommand(d),
-		newInstallCommand(d),
-		newCreateCommand(d),
-		newAddCommand(d),
-		newEnableCommand(d),
-		newDisableCommand(d),
-		newSetBUCommand(d),
-		newBUCommand(d),
-		newSetEnvCommand(d),
-		newClusterCommand(d),
-		newTargetCommand(d),
-		newEnvCommand(d),
-		newServiceCommand(d),
-		newLinkCommand(d),
-		newPolicyCommand(d),
-		newLogCommand(d),
-		newCapacityCommand(d),
-		newProjectCommand(d),
-		newRouteCommand(d),
-		newAppCommand(d),
-		newIntegrationCommand(d),
-		newGroupCommand(d),
-		newAPICommand(d),
-		newStreamCommand(d),
-		newSecretCommand(d),
-		newConfigCommand(d),
-		newMCPCommand(d),
-		newVersionCommand(d),
-	)
+	for i, build := range topCommands() {
+		if only == "" || topNames()[i] == only {
+			root.AddCommand(build(d))
+		}
+	}
 	withUsage(root)
 	return root
 }
