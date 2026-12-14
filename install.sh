@@ -7,7 +7,7 @@
 # Options:
 #   --region <name>     region of the platform, https://<name>.platform.rmia.io
 #                       (default https://platform.rmia.io)
-#   --version <tag>     version to install, such as v0.2.0 (default the latest)
+#   --version <tag>     version to install, such as v0.3.0 (default the latest)
 #   --dir <folder>      where to place rmia (default /usr/local/bin)
 #
 # The archive is checked against the checksums of the release before it is installed. Then
