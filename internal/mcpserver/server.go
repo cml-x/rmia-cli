@@ -42,6 +42,8 @@ type Entry struct {
 	// Files are the options that take the path of a file. The agent gives each file as a name
 	// and a content, written to a temporary folder for the time of the call.
 	Files []string
+	// Without are the options of the command the tool does not offer.
+	Without []string
 }
 
 // Name is the name of the tool: the path of the command, joined by underscores.
@@ -141,6 +143,7 @@ type tool struct {
 	kind                     Kind
 	args                     []Arg
 	files                    map[string]bool
+	without                  map[string]bool
 	// kinds describes the kind property of a family; empty for a tool of one command.
 	kinds   string
 	members []*member
@@ -150,7 +153,7 @@ type tool struct {
 }
 
 func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
-	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files)}
+	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), without: setOf(e.Without)}
 	cmd, err := t.add(tree, Member{Command: e.Command})
 	if err != nil {
 		return nil, err
@@ -227,7 +230,7 @@ func (t *tool) add(tree *cobra.Command, m Member) (*cobra.Command, error) {
 	t.settings = t.settings || one.settings
 	local.VisitAll(func(f *pflag.Flag) {
 		switch {
-		case f.Name == "help" || f.Name == "output":
+		case f.Name == "help" || f.Name == "output" || t.without[f.Name]:
 			return
 		case one.settings && (f.Name == "file" || f.Name == "set"):
 			return

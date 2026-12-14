@@ -133,7 +133,9 @@ its message, so that the agent can correct its call.
 | An option some kinds lack says which kinds take it | `cluster` is for `stream-user` and `stream-topic`; given for another kind, the call is refused before the command runs |
 | `--routes` takes files as a name and a content | Written to a temporary folder for the time of the call, under the name given, which sets the language of the route |
 | `secret reveal`, `create` and `set` left out | The values of a configuration do not pass through an agent; it reads templates, lists, distributes and deletes |
-| `login`, `set-bu`, `set-env`, `install`, `add node` left out | They open a browser, change the defaults of the machine or reach a server over SSH |
+| `login`, `set-bu`, `set-env`, `install`, `create cluster`, `add node` left out | They open a browser, change the defaults of the machine or reach a server over SSH. A tool acts through the API of the platform and nothing else, which the hosted server needs: it has no machine of the user and no key to a server |
+| `project create`, `init`, `fetch`, `push` left out | They read or write the files of a project on the machine |
+| `env_create` without `--use` (`Entry.Without`) | The option changes the environment of the machine; the hosted server keeps no context and would refuse it once the environment is made |
 | `--file` and `--set` become one `settings` object | An agent without a shell has no file to give; the object goes through a temporary file |
 | No `output` property | The answer is always the JSON of the platform |
 | Positional arguments after `--` | A value starting with a dash is never read as an option |

@@ -21,31 +21,43 @@ var (
 
 func mcpArgs(args ...mcpserver.Arg) []mcpserver.Arg { return args }
 
-// mcpTools are the commands an agent reaches through MCP, one tool each. The commands that
-// sign in, that change the context of the machine or that reach a server over SSH stay out of
-// it, and so do those that carry the values of a configuration: secret reveal, create and set.
+// mcpTools are the commands an agent reaches through MCP, one tool each. Each of them acts
+// through the API of the platform and nothing else: the commands that reach a server over SSH
+// (install, create cluster, add node), those that read or write the files of a project on the
+// machine, and those that sign in or change the context of the machine stay out of it. So do
+// those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
 	{Command: "whoami"},
 	{Command: "cluster list"},
 	{Command: "target list"},
+	{Command: "target create", Kind: mcpserver.Write},
 	{Command: "target delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "target", Description: "the target, by its name or its alias, as target_list gives it"})},
 	{Command: "env list"},
 	{Command: "env status"},
+	{Command: "env create", Kind: mcpserver.Write, Without: []string{"use"}},
 	{Command: "env delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "environment", Description: "the environment, by its name or its alias, as env_list gives it"})},
 	{Command: "service list"},
 	{Command: "service status", Args: mcpArgs(mcpService)},
+	{Command: "service activate", Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
 	{Command: "service set", Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
 	{Command: "service apply", Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
 	{Command: "service recycle", Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
 	{Command: "service delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
 	{Command: "link list"},
 	{Command: "link status", Args: mcpArgs(mcpLink)},
+	{Command: "link create", Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the private link"})},
 	{Command: "link apply", Kind: mcpserver.Write, Args: mcpArgs(mcpLink)},
 	{Command: "link delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpLink)},
 	{Command: "policy list"},
 	{Command: "policy status", Args: mcpArgs(mcpPolicy)},
+	{Command: "policy create", Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the network policy"})},
+	{Command: "policy rules", Kind: mcpserver.Write, Args: mcpArgs(mcpPolicy, mcpserver.Arg{Name: "direction", Description: "ingress for the incoming rules, egress for the outgoing ones"})},
 	{Command: "policy apply", Kind: mcpserver.Write, Args: mcpArgs(mcpPolicy)},
 	{Command: "policy delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpPolicy)},
+	{Command: "log destination list"},
+	{Command: "log destination create", Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "kind", Description: "the kind of destination; default keeps the logs on the platform"})},
+	{Command: "log flow list"},
+	{Command: "log flow create", Kind: mcpserver.Write},
 	{Command: "log destination delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the destination of the logs"})},
 	{Command: "log flow delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the flow of logs"})},
 	{Command: "capacity list", Args: mcpArgs(mcpPart)},
@@ -213,14 +225,16 @@ func newMCPServeCommand(d Deps) *cobra.Command {
 of rmia, named after it: service_status is rmia service status. Its description is the help of
 the command, its input the arguments and the options, and it answers what -o json prints.
 
-The tools read, change and delete environments, their parts, integrations, the objects of API
-Manager and of RMIA Event Streams, and configurations. The objects that share their commands
+The tools create, read, change and delete targets, environments, their parts, integrations, the
+objects of API Manager and of RMIA Event Streams, and they read and distribute configurations.
+Each acts through the API of the platform and nothing else. The objects that share their commands
 share their tools: resource_status takes a kind, such as integration or stream-topic. A tool
 that deletes or takes something down says so to the application, which can ask before the call.
 
-rmia login, set-bu, set-env and the commands that reach a server over SSH are not served, nor
-are rmia secret reveal, create and set: the values of a configuration do not pass through an
-agent.
+rmia login, set-bu and set-env are not served. Neither are the commands that reach a server
+over SSH (install, create cluster, add node) nor those that work on the files of a project on
+the machine (project create, init, fetch, push). rmia secret reveal, create and set are not
+served either: the values of a configuration do not pass through an agent.
 
 Needs:    rmia login, done in a terminal; rmia set-bu and rmia set-env, or business_unit and env
           given on each call.

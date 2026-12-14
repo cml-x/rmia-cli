@@ -199,10 +199,48 @@ func TestMCPKeepsTheValuesOfConfigurationsOutOfReach(t *testing.T) {
 		case "secret_reveal", "secret_create", "secret_set", "login", "set_bu", "set_env":
 			t.Errorf("%s is served", tool.Name)
 		}
+		for _, prefix := range []string{"install", "create_", "add_", "private_link", "project_create", "project_init", "project_fetch", "project_push"} {
+			if strings.HasPrefix(tool.Name, prefix) {
+				t.Errorf("%s is served, and does not act through the API of the platform alone", tool.Name)
+			}
+		}
 		if strings.Contains(tool.Name, "delete") || strings.Contains(tool.Name, "recycle") {
 			if hint := tool.Annotations.DestructiveHint; hint == nil || !*hint {
 				t.Errorf("%s is not marked as destructive", tool.Name)
 			}
 		}
+	}
+}
+
+func TestMCPCreatesAnEnvironmentWithoutTouchingTheContext(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /cloud/v1/targets":       `{"targets":[{"name":"ntgt","alias":"paris-prod","cluster":{"clusterName":"paris-1"}}]}`,
+		"POST /cloud/v1/environments": `{"name":"env-9","alias":"production"}`,
+	}}
+	agent := agentOf(t, depsWith(inBusinessUnit(nil), api))
+
+	listed, err := agent.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Tools {
+		if tool.Name != "env_create" {
+			continue
+		}
+		properties := tool.InputSchema.(map[string]any)["properties"].(map[string]any)
+		if _, ok := properties["use"]; ok {
+			t.Error("env_create offers to change the environment of the machine")
+		}
+		if _, ok := properties["alias"]; !ok {
+			t.Errorf("env_create has no alias: %v", properties)
+		}
+	}
+
+	result, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: "env_create", Arguments: map[string]any{"alias": "Production", "target": "paris-prod", "type": "production"}})
+	if err != nil || result.IsError {
+		t.Fatalf("%v, %+v", err, result)
+	}
+	if body := api.last("POST").body; !strings.Contains(textOf(t, result), "env-9") || body["alias"] != "production" || body["type"] != "production" {
+		t.Errorf("answered %q, sent %+v", textOf(t, result), body)
 	}
 }

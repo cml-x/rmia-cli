@@ -68,7 +68,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 52 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 62 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json
@@ -81,9 +81,11 @@ Manager and those of RMIA Event Streams share their tools: `resource_status` tak
 as `integration` or `stream-topic`. A tool that deletes or undeploys is marked as destructive, so
 that the application can ask first.
 
-Signing in, the context of the machine and the commands over SSH stay in the terminal. So do
-`rmia secret reveal`, `create` and `set`: the values of a configuration do not pass through an
-agent.
+Every tool acts through the API of the platform and nothing else. Signing in, the context of the
+machine, the commands over SSH (`install`, `create cluster`, `add node`) and those that work on
+the files of a project on the machine (`project create`, `init`, `fetch`, `push`) stay in the
+terminal. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
+pass through an agent.
 
 ## Code
 
