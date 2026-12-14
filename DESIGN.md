@@ -63,6 +63,7 @@ rmia secret distribute | undistribute <name> [--env]; rmia secret distributions 
 rmia project list | templates | create <name> [--template] [--no-fetch] | fetch <name> | delete <name> --yes
 rmia project push [<folder>] -m [--project] [--branch] [--file]... [--delete] [--dry-run]
 rmia project init [<name>] [--dir] [--description]
+rmia route init [<file>] [--from <uri>] [--id] [--print]
 rmia project release <project> --tag | --next patch|minor|major [--notes | --notes-file] [--ref] | releases <project>
 rmia project catalog runtimes | list [--kind] [--query] [--tag]... [--provider]... | show <name> [--kind]
 rmia project git-source show | set --provider
@@ -136,6 +137,7 @@ its message, so that the agent can correct its call.
 | `login`, `set-bu`, `set-env`, `install`, `create cluster`, `add node` left out | They open a browser, change the defaults of the machine or reach a server over SSH. A tool acts through the API of the platform and nothing else, which the hosted server needs: it has no machine of the user and no key to a server |
 | `project init`, `fetch`, `push` left out | They read or write the files of a project on the machine |
 | `project_create` always with `--no-fetch`, without `--dir`, under a description of its own (`Entry.Always`, `Entry.Description`) | The project is made on the platform; its files are written nowhere, and the help of the command would promise a folder |
+| `route_init` always with `--print`, under a description of its own | The route comes back as text, which the agent gives to `resource_create` as `routes`; nothing is written on the machine |
 | `env_create` without `--use` (`Entry.Without`) | The option changes the environment of the machine; the hosted server keeps no context and would refuse it once the environment is made |
 | `--file` and `--set` become one `settings` object | An agent without a shell has no file to give; the object goes through a temporary file |
 | No `output` property | The answer is always the JSON of the platform |

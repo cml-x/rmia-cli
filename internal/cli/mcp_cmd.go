@@ -32,6 +32,14 @@ Writes:   the project in the Git source.
 Again:    refused: the name is taken.
 Next:     resource_create with kind integration and project, to run its routes.`
 
+const mcpRouteInit = `Give a basic route in the YAML DSL, ready to run
+
+Gives the text of an Apache Camel route in the YAML DSL that runs as it is: it starts from from (default a timer that ticks every 10 seconds) and logs the body of each message; from a timer it first sets the body to a greeting. Nothing is written and the platform is not called.
+
+Needs:    nothing.
+Writes:   nothing.
+Next:     change the route if needed, then resource_create with kind integration and routes, a file named as file with this text, and apply true.`
+
 // mcpTools are the commands an agent reaches through MCP, one tool each. Each of them acts
 // through the API of the platform and nothing else: the commands that reach a server over SSH
 // (install, create cluster, add node), those that read or write the files of a project on the
@@ -84,6 +92,9 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "project create", Kind: mcpserver.Write, Always: []string{"no-fetch"}, Without: []string{"dir"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the project: lowercase, starting with a letter or a digit, then letters, digits, dashes, dots and underscores, 100 characters at most"}),
 		Description: mcpProjectCreate},
+	{Command: "route init", Always: []string{"print"},
+		Args:        mcpArgs(mcpserver.Arg{Name: "file", Description: "the name of the file the route is meant for, such as hello.yaml: it gives the id of the route", Optional: true}),
+		Description: mcpRouteInit},
 	{Command: "project delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the project, as project_list gives it"})},
 	{Command: "secret templates"},
 	{Command: "secret template", Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},

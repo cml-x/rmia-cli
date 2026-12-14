@@ -60,6 +60,7 @@ rmia enable otel --cluster paris-1
 | `rmia project` | List the projects and templates of the business unit, create a project and write its files here, fetch one, choose the Git source |
 | `rmia project push` | Sends the files of a folder that differ from the project in one commit, `-m` for its message; `--file` for some files only, `--delete` to remove those absent from the folder, `--dry-run` to list the changes first. A `.rmiaignore` at the top of the folder names the paths to leave out |
 | `rmia project init` | Creates a project from Blank Routes, named after the current folder unless a name is given, and writes its files in that folder, which must be empty |
+| `rmia route init [<file>]` | Writes a basic route in the YAML DSL, `routes.yaml` unless named: it starts from `--from` (a timer by default) and logs each body. Nothing is sent to the platform; `--print` prints it instead of writing a file |
 | `rmia project release` / `releases` | Publishes a release on a tag, given with `--tag` or computed with `--next patch\|minor\|major` as the editor suggests it; `--ref` names the branch or commit of a new tag. `releases` lists them |
 | `rmia project catalog` | Reads the catalog of the integration editor: runtimes and versions of Camel, components, kamelets and processors searched as in the editor, and the properties of one of them. Files kept in `~/.rmia/catalog` |
 
@@ -94,7 +95,8 @@ that the application can ask first.
 Every tool acts through the API of the platform and nothing else. Signing in, the context of the
 machine, the commands over SSH (`install`, `create cluster`, `add node`) and those that work on
 the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
-`project_create` makes the project without writing its files. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
+`project_create` makes the project without writing its files, and `route_init` gives the text of a route
+without writing it. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
 pass through an agent.
 
 ## Code
