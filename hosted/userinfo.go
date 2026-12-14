@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,11 +18,9 @@ const claimsKey = "claims"
 // userinfo checks an access token by asking the sign-in service who it belongs to. A token it
 // knows is trusted for a minute, so that the calls of one conversation ask once.
 type userinfo struct {
-	issuer string
-	http   *http.Client
+	signIn *signIn
 
 	mu       sync.Mutex
-	endpoint string
 	verified map[[32]byte]verifiedToken
 }
 
@@ -41,17 +38,17 @@ func (u *userinfo) verify(ctx context.Context, token string, _ *http.Request) (*
 	if ok && now.Before(known.until) {
 		return known.info, nil
 	}
-	endpoint, err := u.userinfoEndpoint(ctx)
+	found, err := u.signIn.discover(ctx)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, found.Userinfo, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	resp, err := u.http.Do(req)
+	resp, err := u.signIn.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("the sign-in service cannot be reached: %w", err)
 	}
@@ -80,31 +77,4 @@ func (u *userinfo) verify(ctx context.Context, token string, _ *http.Request) (*
 	u.verified[key] = verifiedToken{info: info, until: now.Add(verifiedFor)}
 	u.mu.Unlock()
 	return info, nil
-}
-
-// userinfoEndpoint reads once where the sign-in service answers who a token belongs to.
-func (u *userinfo) userinfoEndpoint(ctx context.Context) (string, error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.endpoint != "" {
-		return u.endpoint, nil
-	}
-	address := strings.TrimRight(u.issuer, "/") + "/.well-known/openid-configuration"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := u.http.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("the sign-in service cannot be reached: %w", err)
-	}
-	defer resp.Body.Close()
-	var configuration struct {
-		Userinfo string `json:"userinfo_endpoint"`
-	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&configuration) != nil || configuration.Userinfo == "" {
-		return "", fmt.Errorf("%s does not say where it answers who a token belongs to", u.issuer)
-	}
-	u.endpoint = configuration.Userinfo
-	return u.endpoint, nil
 }

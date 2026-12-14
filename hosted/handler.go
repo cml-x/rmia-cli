@@ -32,6 +32,13 @@ type Config struct {
 	// sign-in service, the API and the scopes, as it does for the CLI.
 	PlatformURL string
 	Version     string
+	// ClientID is the client this server is for the sign-in service, registered there with the
+	// return address <PublicURL>/callback. With it, the applications of the agents register and
+	// sign in here; without it, they are sent to the sign-in service, which must know each one.
+	ClientID string
+	// Key seals what the server hands out during a sign-in: 32 bytes, the same on every
+	// instance. Needed with ClientID.
+	Key []byte
 	// HTTP makes the calls to the platform; a client with a timeout of 60 seconds when nil.
 	HTTP *http.Client
 }
@@ -62,11 +69,24 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		return nil, err
 	}
 	h := &handler{cfg: cfg, settings: settings}
-	h.users = &userinfo{issuer: settings.Issuer, http: cfg.HTTP, verified: map[[32]byte]verifiedToken{}}
+	service := &signIn{issuer: settings.Issuer, http: cfg.HTTP}
+	h.users = &userinfo{signIn: service, verified: map[[32]byte]verifiedToken{}}
+
+	mux := http.NewServeMux()
+	// Where an application signs in: here when the server has its client, else the sign-in service.
+	authorizationServer := settings.Issuer
+	if cfg.ClientID != "" {
+		seals, err := newSealer(cfg.Key)
+		if err != nil {
+			return nil, err
+		}
+		authorizationServer = public
+		(&broker{public: public, clientID: cfg.ClientID, scopes: settings.Scopes, signIn: service, seals: seals}).routes(mux)
+	}
 
 	metadata := mcpauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               public + Path,
-		AuthorizationServers:   []string{settings.Issuer},
+		AuthorizationServers:   []string{authorizationServer},
 		ScopesSupported:        settings.Scopes,
 		BearerMethodsSupported: []string{"header"},
 		ResourceName:           "RMIA Platform",
@@ -77,7 +97,6 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		AllowMissingExpiration: true,
 	})
 
-	mux := http.NewServeMux()
 	mux.Handle(metadataPath, metadata)
 	mux.Handle(metadataPath+Path, metadata)
 	mux.Handle(Path, signedIn(endpoint))

@@ -157,6 +157,22 @@ package `hosted`, the only one outside `internal`, gives its handler; the app th
 | 401 with the address of `/.well-known/oauth-protected-resource` | It is how an MCP client learns where to sign in (RFC 9728) |
 | The settings come from `<platform>/api/cli` | The same source as the CLI: sign-in service, API and scopes, per region |
 
+The sign-in service knows one client for this server, with one return address, `<server>/callback`,
+and it registers no application on demand. Each application of an agent has its own return
+address, so the server stands between the two (`hosted/oauth.go`): an application registers at
+`/register` and sends the user to `/authorize`; the server signs the user in to the sign-in
+service as its one client, gets the code at `/callback`, and the application exchanges at
+`/token` a code of the server for the tokens of the sign-in service.
+
+| Choice | Reason |
+|---|---|
+| No table: a client id, a sign-in under way and a code are values sealed with the key of the server | Any instance reads what another wrote, and a restart loses nothing. Each value carries its kind and its end, so a client id is never taken for a code |
+| A page names the application and where it sends the user back, before the sign-in | The sign-in service may sign in a user it already knows without showing anything. Without the page, a link could hand the code of that user to an application they never chose |
+| The page is confirmed only from the browser that opened it | A value in a cookie and in the sealed request must match; another site cannot make the user confirm |
+| PKCE on both sides | The application proves at `/token` that it started the sign-in; the server does the same with the sign-in service |
+| The tokens are those of the sign-in service | The server issues none and holds none: the API checks them as it checks those of the console |
+| A return address is https, this machine over http, or a scheme of an application | What a hosted application, a local one and a desktop one use; `javascript:` and the like are refused |
+
 ### rmia login
 
 The CLI signs in the way the console does, authorization code with PKCE (S256). It listens on

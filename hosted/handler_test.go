@@ -3,8 +3,12 @@ package hosted
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +22,8 @@ type platformOf struct {
 	*httptest.Server
 	mu    sync.Mutex
 	calls []string
+	// exchanged is the form the token address of the sign-in service received last.
+	exchanged url.Values
 }
 
 const goodToken = "token-of-ops"
@@ -34,7 +40,18 @@ func newPlatform(t *testing.T) *platformOf {
 		answer(w, map[string]any{"issuer": p.URL, "clientId": "cli", "apiUrl": p.URL, "scopes": []string{"openid", "email"}})
 	})
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		answer(w, map[string]any{"userinfo_endpoint": p.URL + "/oidc/v1/userinfo"})
+		answer(w, map[string]any{
+			"userinfo_endpoint":      p.URL + "/oidc/v1/userinfo",
+			"authorization_endpoint": p.URL + "/oauth/v2/authorize",
+			"token_endpoint":         p.URL + "/oauth/v2/token",
+		})
+	})
+	mux.HandleFunc("/oauth/v2/token", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		p.mu.Lock()
+		p.exchanged = r.PostForm
+		p.mu.Unlock()
+		answer(w, map[string]any{"access_token": goodToken, "token_type": "Bearer", "expires_in": 3600, "refresh_token": "renew-1"})
 	})
 	mux.HandleFunc("/oidc/v1/userinfo", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+goodToken {
@@ -59,9 +76,16 @@ func newPlatform(t *testing.T) *platformOf {
 
 func hostedOn(t *testing.T, p *platformOf) *httptest.Server {
 	t.Helper()
+	return hostedWith(t, p, Config{})
+}
+
+// hostedWith starts the server with the settings given, at an address of its own.
+func hostedWith(t *testing.T, p *platformOf, cfg Config) *httptest.Server {
+	t.Helper()
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler, err := NewHandler(r.Context(), Config{PublicURL: server.URL, PlatformURL: p.URL, Version: "test"})
+		cfg.PublicURL, cfg.PlatformURL, cfg.Version = server.URL, p.URL, "test"
+		handler, err := NewHandler(r.Context(), cfg)
 		if err != nil {
 			t.Error(err)
 			return
@@ -175,5 +199,203 @@ func TestAToolActsWithTheTokenOfItsCaller(t *testing.T) {
 	defer p.mu.Unlock()
 	if len(p.calls) != 1 || !strings.HasPrefix(p.calls[0], "Bearer "+goodToken+" ") {
 		t.Fatalf("calls = %q", p.calls)
+	}
+}
+
+// browser is the browser of a user: it keeps the cookies and follows no redirection, so that
+// each step of a sign-in can be read.
+func browser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func registered(t *testing.T, address string, redirects ...string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"client_name": "Desk Agent", "redirect_uris": redirects})
+	resp, err := http.Post(address+registerPath, "application/json", strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var answer struct {
+		ClientID string `json:"client_id"`
+	}
+	if resp.StatusCode != http.StatusCreated || json.NewDecoder(resp.Body).Decode(&answer) != nil || answer.ClientID == "" {
+		t.Fatalf("registration answered %d", resp.StatusCode)
+	}
+	return answer.ClientID
+}
+
+var requestField = regexp.MustCompile(`name="request" value="([^"]+)"`)
+
+const (
+	agentReturn   = "https://agent.example.com/back"
+	agentVerifier = "the-verifier-the-application-keeps-to-itself"
+)
+
+func brokered(t *testing.T, p *platformOf) *httptest.Server {
+	t.Helper()
+	return hostedWith(t, p, Config{ClientID: "mcp-client", Key: []byte("0123456789abcdef0123456789abcdef")})
+}
+
+// asked opens the page an application sends the user to, and gives the request of its form.
+func asked(t *testing.T, user *http.Client, address, clientID string) string {
+	t.Helper()
+	q := url.Values{
+		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {agentReturn},
+		"state": {"agent-state"}, "code_challenge": {s256(agentVerifier)}, "code_challenge_method": {"S256"},
+	}
+	resp, err := user.Get(address + authorizePath + "?" + q.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	page, _ := io.ReadAll(resp.Body)
+	found := requestField.FindSubmatch(page)
+	if resp.StatusCode != http.StatusOK || found == nil || !strings.Contains(string(page), "Desk Agent") || !strings.Contains(string(page), "https://agent.example.com") {
+		t.Fatalf("the page answered %d:\n%s", resp.StatusCode, page)
+	}
+	return string(found[1])
+}
+
+func TestAnApplicationSignsTheUserInThroughTheServer(t *testing.T) {
+	p := newPlatform(t)
+	server := brokered(t, p)
+
+	var metadata struct {
+		Servers []string `json:"authorization_servers"`
+	}
+	resp, err := http.Get(server.URL + metadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&metadata)
+	resp.Body.Close()
+	if len(metadata.Servers) != 1 || metadata.Servers[0] != server.URL {
+		t.Fatalf("the applications are sent to %v to sign in", metadata.Servers)
+	}
+
+	clientID := registered(t, server.URL, agentReturn)
+	user := browser(t)
+	request := asked(t, user, server.URL, clientID)
+
+	// The user continues: they are sent to the sign-in service, as the client of the server.
+	resp, err = user.PostForm(server.URL+authorizePath, url.Values{"request": {request}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	toSignIn, _ := url.Parse(resp.Header.Get("Location"))
+	sent := toSignIn.Query()
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(toSignIn.String(), p.URL+"/oauth/v2/authorize") ||
+		sent.Get("client_id") != "mcp-client" || sent.Get("redirect_uri") != server.URL+callbackPath || sent.Get("code_challenge") == "" {
+		t.Fatalf("%d, sent to %s", resp.StatusCode, toSignIn)
+	}
+
+	// The sign-in service sends them back with its code: the application gets one of the server.
+	resp, err = user.Get(server.URL + callbackPath + "?" + url.Values{"code": {"code-of-the-service"}, "state": {sent.Get("state")}}.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	toAgent, _ := url.Parse(resp.Header.Get("Location"))
+	code := toAgent.Query().Get("code")
+	if !strings.HasPrefix(toAgent.String(), agentReturn) || toAgent.Query().Get("state") != "agent-state" || code == "" || code == "code-of-the-service" {
+		t.Fatalf("sent back to %s", toAgent)
+	}
+
+	exchange := func(verifier string) (int, map[string]any) {
+		resp, err := http.PostForm(server.URL+tokenPath, url.Values{
+			"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {agentReturn}, "client_id": {clientID},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		answer := map[string]any{}
+		_ = json.NewDecoder(resp.Body).Decode(&answer)
+		return resp.StatusCode, answer
+	}
+	if status, answer := exchange("another-verifier"); status != http.StatusBadRequest || answer["error"] != "invalid_grant" {
+		t.Fatalf("a code taken by another application was exchanged: %d %v", status, answer)
+	}
+	status, tokens := exchange(agentVerifier)
+	if status != http.StatusOK || tokens["access_token"] != goodToken || tokens["refresh_token"] != "renew-1" {
+		t.Fatalf("%d %v", status, tokens)
+	}
+	p.mu.Lock()
+	got := p.exchanged
+	p.mu.Unlock()
+	if got.Get("code") != "code-of-the-service" || got.Get("client_id") != "mcp-client" || got.Get("redirect_uri") != server.URL+callbackPath ||
+		s256(got.Get("code_verifier")) != sent.Get("code_challenge") {
+		t.Fatalf("the sign-in service received %v", got)
+	}
+
+	agent, err := agentAt(t, server.URL, tokens["access_token"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	who, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: "whoami", Arguments: map[string]any{}})
+	if err != nil || who.IsError || !strings.Contains(textOf(t, who), "ops@example.com") {
+		t.Fatalf("%v, %+v", err, who)
+	}
+}
+
+func TestASignInIsRefusedWhenItIsNotTheUsersOwn(t *testing.T) {
+	p := newPlatform(t)
+	server := brokered(t, p)
+	clientID := registered(t, server.URL, agentReturn)
+
+	// A page that got a request from its own browser cannot have the user confirm it.
+	request := asked(t, browser(t), server.URL, clientID)
+	resp, err := browser(t).PostForm(server.URL+authorizePath, url.Values{"request": {request}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("confirmed from another browser: %d", resp.StatusCode)
+	}
+
+	// An application is only sent back to an address it registered.
+	q := url.Values{
+		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {"https://elsewhere.example.com/back"},
+		"code_challenge": {s256(agentVerifier)}, "code_challenge_method": {"S256"},
+	}
+	resp, err = browser(t).Get(server.URL + authorizePath + "?" + q.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" {
+		t.Errorf("an address that is not registered: %d, %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	for _, address := range []string{"http://agent.example.com/back", "javascript:alert(1)", "https://agent.example.com/back#part"} {
+		body, _ := json.Marshal(map[string]any{"redirect_uris": []string{address}})
+		resp, err := http.Post(server.URL+registerPath, "application/json", strings.NewReader(string(body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s was registered: %d", address, resp.StatusCode)
+		}
+	}
+
+	// A value sealed for one use is not taken for another: a client id is not a code.
+	resp, err = http.PostForm(server.URL+tokenPath, url.Values{
+		"grant_type": {"authorization_code"}, "code": {clientID}, "code_verifier": {agentVerifier}, "redirect_uri": {agentReturn},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a client id was exchanged as a code: %d", resp.StatusCode)
 	}
 }
