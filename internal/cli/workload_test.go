@@ -191,3 +191,60 @@ func TestSecretCreateTakesNoValueFromTheCommandLine(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+const groupStates = `{"applications":[{"name":"g1","alias":"finance","components":[
+  {"name":"invoices","alias":"Invoices","type":"integration","label":"Healthy","signal":"green"},
+  {"name":"data","type":"pvc"}
+]}]}`
+
+func TestIntegrationListShowsThoseOfTheGroups(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /platform/v1/integrations/envs/nabc/states": integrationStates,
+		"GET /platform/v1/capsules/envs/nabc/states":     groupStates,
+	}}
+	out, err := runWith(t, depsWith(inProd(), api), "integration", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "g1/invoices") || strings.Contains(out, "g1/data") || !strings.Contains(out, "a2") {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestAnIntegrationOfAGroupIsAppliedThroughTheGroup(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /platform/v1/capsules/envs/nabc/states":    groupStates,
+		"POST /platform/v1/capsules/g1/envs/nabc/apply": `{"workflow":"workflow-nabc-invoices"}`,
+	}}
+	out, err := runWith(t, depsWith(inProd(), api), "integration", "apply", "Invoices", "--workflow", "component")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := api.last("POST")
+	if apply.path != "/platform/v1/capsules/g1/envs/nabc/apply" || apply.body["component"] != "invoices" || !strings.Contains(out, "g1/invoices") {
+		t.Fatalf("apply = %+v, out = %q", apply, out)
+	}
+}
+
+func TestAnIntegrationOfAGroupIsRecycledWithItsGroup(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{"GET /platform/v1/capsules/envs/nabc/states": groupStates}}
+	_, err := runWith(t, depsWith(inProd(), api), "integration", "recycle", "invoices")
+	if err == nil || !strings.Contains(err.Error(), "rmia group recycle g1") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAnAPIInstanceIsCreatedInItsGroupThroughTheGroup(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /cloud/v1/environments":             envList,
+		"POST /platform/v1/gateways/shop/create": `{"application":"shop","component":"orders-api"}`,
+	}}
+	out, err := runWith(t, depsWith(inProd(), api), "api", "instance", "create", "orders-api", "--group", "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := api.last("POST")
+	if create.path != "/platform/v1/gateways/shop/create" || create.body["group"] != nil || !strings.Contains(out, "rmia api instance apply shop/orders-api") {
+		t.Fatalf("create = %+v, out = %q", create, out)
+	}
+}

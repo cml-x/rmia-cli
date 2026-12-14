@@ -18,21 +18,22 @@ import (
 // KubeVela application of a collection of application-service: an integration, an API gateway,
 // a messaging cluster… The commands of every kind are built from this description.
 type workloadKind struct {
-	command    string // name of the command: integration, gateway, cluster…
-	path       string // full command, as in the examples: rmia integration, rmia api gateway
-	one, many  string // how people call it
-	collection string // collection of application-service: integrations, api-gateways…
-	parts      string // collection the console reaches its components through
-	console    string // base path of the console app showing it, and answering /api/view
-	view       string // kind asked to that /api/view
-	settings   string // what --file and --set hold
-	about      string // the paragraph of the console that tells what it is
-	proposed   bool   // the console proposes a name when none is given
-	inGroup    string // a group it can be added to (--group), or none
-	isGroup    bool   // a group: bound to environments, holding other objects
-	ofCluster  bool   // a user or a topic of a messaging cluster (--cluster)
-	streams    bool   // needs RMIA Event Streams active in the environment
-	example    string // settings of an example create
+	command       string // name of the command: integration, gateway, cluster…
+	path          string // full command, as in the examples: rmia integration, rmia api gateway
+	one, many     string // how people call it
+	collection    string // collection of application-service: integrations, api-gateways…
+	groups        string // collection of the groups it can be a component of, or none
+	componentType string // its type of component, when it can be in a group
+	console       string // base path of the console app showing it, and answering /api/view
+	view          string // kind asked to that /api/view
+	settings      string // what --file and --set hold
+	about         string // the paragraph of the console that tells what it is
+	proposed      bool   // the console proposes a name when none is given
+	inGroup       string // a group it can be added to (--group), or none
+	isGroup       bool   // a group: bound to environments, holding other objects
+	ofCluster     bool   // a user or a topic of a messaging cluster (--cluster)
+	streams       bool   // needs RMIA Event Streams active in the environment
+	example       string // settings of an example create
 }
 
 // clusterLabel ties a user or a topic to its messaging cluster.
@@ -51,6 +52,7 @@ type appState struct {
 	Problems    []string `json:"problems"`
 	Components  []struct {
 		Name   string `json:"name"`
+		Alias  string `json:"alias"`
 		Type   string `json:"type"`
 		Label  string `json:"label"`
 		Signal string `json:"signal"`
@@ -73,17 +75,37 @@ func (k workloadKind) listStates(ctx context.Context, t target, cluster string) 
 	return answer, err
 }
 
-// located is where an object lives: its application, and its component in it.
+// groupStates lists the groups the object can be a component of, with their state.
+func (k workloadKind) groupStates(ctx context.Context, t target) (statesAnswer, error) {
+	var answer statesAnswer
+	if k.groups == "" {
+		return answer, nil
+	}
+	err := t.call(ctx, http.MethodGet, t.path("/platform/v1/%s/envs/%s/states", k.groups, t.env), nil, &answer)
+	return answer, err
+}
+
+// located is where an object lives: its application, its component in it, and the collection
+// it is reached through, its own or, inside a group, the group's.
 type located struct {
-	app, component string
+	app, component, collection string
+	grouped                    bool
+}
+
+func (at located) String() string {
+	if at.grouped {
+		return at.app + "/" + at.component
+	}
+	return at.app
 }
 
 // locate finds an object of the environment by the name people know it by: the name of its
-// application, its alias, or the name of its component; <group>/<component> inside a group.
+// application, its alias, or the name of its component; in a group, the name or alias of its
+// component, or <group>/<component>.
 func (k workloadKind) locate(ctx context.Context, t target, name string) (located, error) {
-	if k.inGroup != "" {
+	if k.groups != "" {
 		if group, component, ok := strings.Cut(name, "/"); ok {
-			return located{app: group, component: component}, nil
+			return located{app: group, component: component, collection: k.groups, grouped: true}, nil
 		}
 	}
 	answer, err := k.listStates(ctx, t, "")
@@ -100,7 +122,18 @@ func (k workloadKind) locate(ctx context.Context, t target, name string) (locate
 			}
 		}
 		if hit {
-			found = append(found, located{app: app.Name, component: component})
+			found = append(found, located{app: app.Name, component: component, collection: k.collection})
+		}
+	}
+	groups, err := k.groupStates(ctx, t)
+	if err != nil {
+		return located{}, err
+	}
+	for _, group := range groups.Applications {
+		for _, c := range group.Components {
+			if c.Type == k.componentType && (c.Name == name || strings.EqualFold(c.Alias, name)) {
+				found = append(found, located{app: group.Name, component: c.Name, collection: k.groups, grouped: true})
+			}
 		}
 	}
 	switch len(found) {
@@ -111,9 +144,39 @@ func (k workloadKind) locate(ctx context.Context, t target, name string) (locate
 	}
 	apps := make([]string, len(found))
 	for i, f := range found {
-		apps[i] = f.app
+		apps[i] = f.String()
 	}
-	return located{}, fmt.Errorf("several %s are named %q in %s: give the name of the application, one of %s", k.many, name, t.env, strings.Join(apps, ", "))
+	return located{}, fmt.Errorf("several %s are named %q in %s: give one of %s", k.many, name, t.env, strings.Join(apps, ", "))
+}
+
+// member is an object that is a component of a group.
+type member struct {
+	Group  string `json:"group"`
+	Name   string `json:"name"`
+	Alias  string `json:"alias,omitempty"`
+	Label  string `json:"label"`
+	Signal string `json:"signal"`
+}
+
+// membersOf gives the components of this type the groups hold, with their state.
+func membersOf(groups statesAnswer, componentType string) []member {
+	var members []member
+	for _, group := range groups.Applications {
+		for _, c := range group.Components {
+			if c.Type == componentType {
+				members = append(members, member{Group: group.Name, Name: c.Name, Alias: c.Alias, Label: c.Label, Signal: c.Signal})
+			}
+		}
+	}
+	return members
+}
+
+// groupPathOf gives the command of the groups of a kind: rmia group, rmia api group.
+func groupPathOf(k workloadKind) string {
+	if k.groups == "gateways" {
+		return "rmia api group"
+	}
+	return "rmia group"
 }
 
 // componentOf gives the component of an object found by its application: the one that is not
@@ -123,7 +186,7 @@ func (k workloadKind) componentOf(ctx context.Context, t target, at located) (st
 		return at.component, nil
 	}
 	var state appState
-	if err := t.call(ctx, http.MethodGet, t.path("/platform/v1/%s/%s/envs/%s/state", k.collection, at.app, t.env), nil, &state); err != nil {
+	if err := t.call(ctx, http.MethodGet, t.path("/platform/v1/%s/%s/envs/%s/state", at.collection, at.app, t.env), nil, &state); err != nil {
 		return "", err
 	}
 	for _, c := range state.Components {
@@ -211,9 +274,18 @@ func newWorkloadListCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			groups, err := k.groupStates(cmd.Context(), t)
+			if err != nil {
+				return err
+			}
+			inGroups := membersOf(groups, k.componentType)
 			w := cmd.OutOrStdout()
-			return out.print(w, answer, func() {
-				if len(answer.Applications) == 0 {
+			shown := any(answer)
+			if k.groups != "" {
+				shown = map[string]any{"environment": t.env, "applications": answer.Applications, "inGroups": inGroups}
+			}
+			return out.print(w, shown, func() {
+				if len(answer.Applications)+len(inGroups) == 0 {
 					fmt.Fprintf(w, "No %s in %s. Create one with: %s create\n", k.one, t.env, k.path)
 					return
 				}
@@ -221,6 +293,9 @@ func newWorkloadListCommand(d Deps, k workloadKind) *cobra.Command {
 				fmt.Fprintln(tw, "NAME\tAPPLICATION\tSTATE")
 				for _, app := range answer.Applications {
 					fmt.Fprintf(tw, "%s\t%s\t%s\n", orDash(app.Alias), app.Name, mark(w, app.Signal, app.Label))
+				}
+				for _, member := range inGroups {
+					fmt.Fprintf(tw, "%s\t%s\t%s\n", orDash(member.Alias), member.Group+"/"+member.Name, mark(w, member.Signal, member.Label))
 				}
 				tw.Flush()
 			})
@@ -455,7 +530,7 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 				return err
 			}
 			body := map[string]any{"envName": t.env, "envAlias": env.Alias, "properties": properties}
-			for key, value := range map[string]string{"alias": alias, "description": description, "group": group, "cluster": cluster} {
+			for key, value := range map[string]string{"alias": alias, "description": description, "cluster": cluster} {
 				if value != "" {
 					body[key] = value
 				}
@@ -467,7 +542,13 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 				Application string `json:"application"`
 				Component   string `json:"component"`
 			}
-			if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/create", k.collection), body, &answer); err != nil {
+			at := located{collection: k.collection}
+			path := t.path("/platform/v1/%s/create", k.collection)
+			if group != "" {
+				at = located{collection: k.groups, grouped: true}
+				path = t.path("/platform/v1/%s/%s/create", k.groups, group)
+			}
+			if err := t.call(cmd.Context(), http.MethodPost, path, body, &answer); err != nil {
 				return err
 			}
 			w := cmd.OutOrStdout()
@@ -476,11 +557,12 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 				name = answer.Application
 			}
 			fmt.Fprintf(w, "%s %s created in %s (application %s)\n", strings.ToUpper(k.one[:1])+k.one[1:], name, t.env, answer.Application)
+			at.app, at.component = answer.Application, answer.Component
 			if !apply.now {
-				fmt.Fprintf(w, "Deploy it with: %s apply %s\n", k.path, answer.Application)
+				fmt.Fprintf(w, "Deploy it with: %s apply %s\n", k.path, at)
 				return nil
 			}
-			return apply.run(cmd, k, t, located{app: answer.Application, component: answer.Component})
+			return apply.run(cmd, k, t, at)
 		},
 	}
 	s.bindEnv(cmd)
@@ -529,17 +611,20 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 	if a.workflow != "" {
 		body["workflow"] = a.workflow
 	}
+	if at.grouped {
+		body["component"] = at.component
+	}
 	var answer struct {
 		Workflow string `json:"workflow"`
 	}
-	if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/apply", k.collection, at.app, t.env), body, &answer); err != nil {
+	if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/apply", at.collection, at.app, t.env), body, &answer); err != nil {
 		return err
 	}
 	w := cmd.OutOrStdout()
-	fmt.Fprintf(w, "Applying %s in %s with %s\n", at.app, t.env, answer.Workflow)
+	fmt.Fprintf(w, "Applying %s in %s with %s\n", at, t.env, answer.Workflow)
 	var last appState
 	err := a.wait.until(cmd.Context(), func(ctx context.Context) (bool, error) {
-		if err := t.call(ctx, http.MethodGet, t.path("/platform/v1/%s/%s/envs/%s/state", k.collection, at.app, t.env), nil, &last); err != nil {
+		if err := t.call(ctx, http.MethodGet, t.path("/platform/v1/%s/%s/envs/%s/state", at.collection, at.app, t.env), nil, &last); err != nil {
 			return false, err
 		}
 		return last.Signal != "blue", nil
@@ -548,7 +633,7 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 		return err
 	}
 	if a.wait.timeout > 0 {
-		fmt.Fprintf(w, "%s   %s\n", at.app, mark(w, last.Signal, last.Label))
+		fmt.Fprintf(w, "%s   %s\n", at, mark(w, last.Signal, last.Label))
 		for _, problem := range last.Problems {
 			fmt.Fprintf(w, "  problem  %s\n", problem)
 		}
@@ -605,7 +690,10 @@ func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/recycle", k.collection, at.app, t.env), map[string]any{}, nil); err != nil {
+			if at.grouped {
+				return fmt.Errorf("%s is part of the %s %s, which is undeployed as a whole: %s recycle %s", at, k.inGroup, at.app, groupPathOf(k), at.app)
+			}
+			if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/recycle", at.collection, at.app, t.env), map[string]any{}, nil); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s undeployed from %s\n", at.app, t.env)
@@ -636,10 +724,10 @@ func newWorkloadDeleteCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if at.component != "" && k.inGroup != "" && strings.Contains(args[0], "/") {
-				err = t.call(cmd.Context(), http.MethodDelete, t.path("/platform/v1/%s/%s/components/%s", k.parts, at.app, at.component), nil, nil)
+			if at.grouped {
+				err = t.call(cmd.Context(), http.MethodDelete, t.path("/platform/v1/%s/%s/components/%s", at.collection, at.app, at.component), nil, nil)
 			} else {
-				err = t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/remove", k.collection, at.app), nil, nil)
+				err = t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/remove", at.collection, at.app), nil, nil)
 			}
 			if err != nil {
 				return err
@@ -695,7 +783,7 @@ func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 				ComponentType string `json:"componentType"`
 				Properties    string `json:"properties"`
 			}
-			path := t.path("/platform/v1/%s/%s/components/%s", k.parts, at.app, component)
+			path := t.path("/platform/v1/%s/%s/components/%s", at.collection, at.app, component)
 			if err := t.call(cmd.Context(), http.MethodGet, path, nil, &current); err != nil {
 				return err
 			}
@@ -766,7 +854,7 @@ func newWorkloadCapacitySetCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path := t.path("/platform/v1/%s/%s/envs/%s/components/%s/capacities/%s", k.collection, at.app, t.env, component, args[1])
+			path := t.path("/platform/v1/%s/%s/envs/%s/components/%s/capacities/%s", at.collection, at.app, t.env, component, args[1])
 			if err := t.call(cmd.Context(), http.MethodPut, path, map[string]any{"properties": properties}, nil); err != nil {
 				return err
 			}
@@ -802,7 +890,7 @@ func newWorkloadCapacityResetCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path := t.path("/platform/v1/%s/%s/envs/%s/components/%s/traits/%s", k.collection, at.app, t.env, component, args[1])
+			path := t.path("/platform/v1/%s/%s/envs/%s/components/%s/traits/%s", at.collection, at.app, t.env, component, args[1])
 			if err := t.call(cmd.Context(), http.MethodDelete, path, nil, nil); err != nil {
 				return err
 			}
