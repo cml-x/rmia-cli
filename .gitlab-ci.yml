@@ -8,8 +8,14 @@
 # The release job pushes the tag to GitHub first, with its commit, so that the release is made
 # on the same commit as the pipeline.
 #
-# Variable of the project, masked and protected: GITHUB_RELEASE_TOKEN, a token of cml-x/rmia-cli
-# allowed to push and to write releases (fine-grained: Contents read and write).
+# The GitHub credentials are those of the group that every pipeline including pipeline-core
+# receives: EXTERNAL_REGISTRY_USER and EXTERNAL_REGISTRY_PASSWORD, a token of the organisation
+# cml-x. To publish, that token needs to push to cml-x/rmia-cli and to write its releases.
+
+include:
+  - project: 'intergrations/cmlx/pipeline-core'
+    ref: main
+    file: 'build-args.yml'
 
 variables:
   GO_IMAGE: "golang:1.26.0-bookworm"
@@ -65,6 +71,6 @@ release:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
   script:
-    - test -n "${GITHUB_RELEASE_TOKEN:-}" || { echo "GITHUB_RELEASE_TOKEN is not set"; exit 1; }
-    - git push "https://x-access-token:${GITHUB_RELEASE_TOKEN}@${GITHUB_REPO}.git" "refs/tags/${CI_COMMIT_TAG}"
-    - GITHUB_TOKEN="${GITHUB_RELEASE_TOKEN}" goreleaser release --clean
+    - test -n "${EXTERNAL_REGISTRY_USER:-}" && test -n "${EXTERNAL_REGISTRY_PASSWORD:-}" || { echo "EXTERNAL_REGISTRY_USER and EXTERNAL_REGISTRY_PASSWORD are not set"; exit 1; }
+    - git push "https://${EXTERNAL_REGISTRY_USER}:${EXTERNAL_REGISTRY_PASSWORD}@${GITHUB_REPO}.git" "refs/tags/${CI_COMMIT_TAG}"
+    - GITHUB_TOKEN="${EXTERNAL_REGISTRY_PASSWORD}" goreleaser release --clean

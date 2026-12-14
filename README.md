@@ -114,9 +114,9 @@ The code is kept on GitHub (`origin`) and on GitLab (`camelx`,
 `gitlab.camelx.io:intergrations/cmlx/rmia-cli`); push to both. The pipeline of GitLab
 (`.gitlab-ci.yml`) checks and tests each push. On a tag `v*` it builds Linux, macOS and Windows
 (amd64, arm64) with GoReleaser and publishes the archives, `checksums.txt` and `install.sh` as a
-release of GitHub, where the install command downloads them. It needs the variable
-`GITHUB_RELEASE_TOKEN` in the GitLab project: a token of `cml-x/rmia-cli` with Contents in
-read and write.
+release of GitHub, where the install command downloads them. It includes `build-args.yml` of
+`pipeline-core` and pushes with the GitHub credentials of the group, `EXTERNAL_REGISTRY_USER`
+and `EXTERNAL_REGISTRY_PASSWORD`.
 
 ```sh
 git tag v0.3.0 && git push camelx v0.3.0
