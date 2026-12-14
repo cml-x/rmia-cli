@@ -99,3 +99,34 @@ func TestBrowserLoginRefusesAnAnswerOfAnotherRequest(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestTheSignInPageFollowsThePagesOfThePlatform(t *testing.T) {
+	srv := pkceIssuer(t)
+	defer srv.Close()
+	open := func(u string) error {
+		go func() {
+			request, _ := http.NewRequest(http.MethodGet, u, nil)
+			request.Header.Set("Accept-Language", "fr-FR,fr;q=0.9")
+			resp, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Errorf("browser: %v", err)
+				return
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			for _, want := range []string{"Vous êtes connecté", `lang="fr"`, `href="data:image/svg&#43;xml;base64,`, "https://legal.rmia.io/terms-of-service"} {
+				if !strings.Contains(string(body), want) {
+					t.Errorf("the page lacks %q", want)
+				}
+			}
+			if policy := resp.Header.Get("Content-Security-Policy"); !strings.Contains(policy, "img-src data:") {
+				t.Errorf("the page may not show its icon: %s", policy)
+			}
+		}()
+		return nil
+	}
+	if _, err := (BrowserLogin{HTTP: srv.Client(), Out: io.Discard, Open: open}).Login(context.Background(),
+		config.Profile{Issuer: srv.URL, ClientID: "cli", APIURL: "https://api.example.com", Scopes: []string{"openid"}}); err != nil {
+		t.Fatal(err)
+	}
+}

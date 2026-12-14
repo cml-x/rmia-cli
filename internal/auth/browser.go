@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/cml-x/rmia-cli/internal/config"
+	"github.com/cml-x/rmia-cli/internal/page"
 )
 
 // BrowserLogin signs the user in as the console does: the authorization code flow with PKCE
@@ -32,6 +32,49 @@ type BrowserLogin struct {
 }
 
 const callbackPath = "/cli/callback"
+
+// loginWords are the texts of the page the browser shows when it comes back, each written for
+// its language.
+type loginWords struct {
+	page.Language
+	done, doneText, failed       string
+	wrongAnswer, refused, noCode string
+}
+
+var (
+	loginEnglish = loginWords{
+		Language:    page.English,
+		done:        "You are signed in",
+		doneText:    "You can close this tab and go back to the terminal.",
+		failed:      "The sign-in did not go through",
+		wrongAnswer: "This answer does not belong to the sign-in under way. Run rmia login again.",
+		refused:     "The sign-in was refused: %s",
+		noCode:      "The sign-in answer holds no code. Run rmia login again.",
+	}
+	loginFrench = loginWords{
+		Language:    page.French,
+		done:        "Vous êtes connecté",
+		doneText:    "Vous pouvez fermer cet onglet et revenir au terminal.",
+		failed:      "La connexion n'a pas abouti",
+		wrongAnswer: "Cette réponse ne correspond pas à la connexion en cours. Relancez rmia login.",
+		refused:     "La connexion a été refusée : %s",
+		noCode:      "La réponse de connexion ne contient aucun code. Relancez rmia login.",
+	}
+)
+
+func loginWordsFor(r *http.Request) loginWords {
+	if page.IsFrench(r) {
+		return loginFrench
+	}
+	return loginEnglish
+}
+
+// answer shows the person, in the browser, how the sign-in ended.
+func answer(w http.ResponseWriter, r *http.Request, status int, heading, text string) {
+	p := loginWordsFor(r).Shell(r, heading, page.IconData)
+	p.Text = []string{text}
+	page.Show(w, status, p, "")
+}
 
 func (b BrowserLogin) Login(ctx context.Context, profile config.Profile) (Credentials, error) {
 	if profile.ClientID == "" {
@@ -70,19 +113,20 @@ func (b BrowserLogin) Login(ctx context.Context, profile config.Profile) (Creden
 			http.NotFound(w, r)
 			return
 		}
+		t := loginWordsFor(r)
 		q := r.URL.Query()
 		switch {
 		case q.Get("state") != state:
-			answer(w, http.StatusBadRequest, "This answer does not belong to the sign-in under way. Run rmia login again.")
+			answer(w, r, http.StatusBadRequest, t.failed, t.wrongAnswer)
 			failures <- errors.New("the sign-in answer does not match the request")
 		case q.Get("error") != "":
-			answer(w, http.StatusUnauthorized, "The sign-in was refused: "+q.Get("error_description"))
+			answer(w, r, http.StatusUnauthorized, t.failed, fmt.Sprintf(t.refused, q.Get("error_description")))
 			failures <- fmt.Errorf("the sign-in was refused: %s %s", q.Get("error"), q.Get("error_description"))
 		case q.Get("code") == "":
-			answer(w, http.StatusBadRequest, "The sign-in answer holds no code.")
+			answer(w, r, http.StatusBadRequest, t.failed, t.noCode)
 			failures <- errors.New("the sign-in answer holds no code")
 		default:
-			answer(w, http.StatusOK, "You are signed in. You can close this tab and go back to the terminal.")
+			answer(w, r, http.StatusOK, t.done, t.doneText)
 			codes <- q.Get("code")
 		}
 	})}
@@ -112,13 +156,6 @@ func (b BrowserLogin) Login(ctx context.Context, profile config.Profile) (Creden
 		}
 		return credentialsFrom(profile, Credentials{}, token), nil
 	}
-}
-
-func answer(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	fmt.Fprintf(w, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>rmia</title></head>`+
-		`<body style="font:16px sans-serif;margin:48px"><p>%s</p></body></html>`, html.EscapeString(message))
 }
 
 func randomString() (string, error) {
