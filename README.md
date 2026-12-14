@@ -106,7 +106,7 @@ Every tool acts through the API of the platform and nothing else. Signing in, th
 machine, the commands over SSH (`install`, `create cluster`, `add node`) and those that work on
 the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
 `project_create` makes the project without writing its files, and `route_init` gives the text of a route
-without writing it. `bu_list` gives the business units; `bu_create` is served by `rmia mcp serve` only. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
+without writing it. `bu_list` gives the business units and `bu_create` makes one, on both servers. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
 pass through an agent.
 
 ## Code

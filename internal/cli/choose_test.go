@@ -159,11 +159,3 @@ func TestACommandWithoutEnvironmentAsksForIt(t *testing.T) {
 		t.Fatalf("environment = %+v", ctx.c.Environment)
 	}
 }
-
-func TestMCPKeepsBUCreateOnTheMachine(t *testing.T) {
-	for _, tool := range hostedTools() {
-		if tool.Command == "bu create" {
-			t.Fatal("bu create is served by the hosted server")
-		}
-	}
-}

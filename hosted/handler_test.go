@@ -79,6 +79,22 @@ func newPlatform(t *testing.T) *platformOf {
 		}
 		answer(w, map[string]any{"envs": []any{map[string]any{"name": "nabc", "alias": "production", "type": "production"}}})
 	})
+	mux.HandleFunc("POST /api/auth-server/business-units", func(w http.ResponseWriter, r *http.Request) {
+		var asked struct {
+			Name string `json:"name"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&asked)
+		p.mu.Lock()
+		p.calls = append(p.calls, r.Header.Get("Authorization")+" create "+asked.Name)
+		p.mu.Unlock()
+		answer(w, map[string]any{"data": map[string]any{"id": "bu-9", "name": asked.Name}})
+	})
+	mux.HandleFunc("POST /core/setup/", func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		p.calls = append(p.calls, "setup "+r.URL.Path)
+		p.mu.Unlock()
+		answer(w, map[string]any{})
+	})
 	p.Server = httptest.NewServer(mux)
 	t.Cleanup(p.Close)
 	return p
@@ -208,6 +224,31 @@ func TestAToolActsWithTheTokenOfItsCaller(t *testing.T) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.calls) != 1 || !strings.HasPrefix(p.calls[0], "Bearer "+goodToken+" ") {
+		t.Fatalf("calls = %q", p.calls)
+	}
+}
+
+func TestAnAgentCreatesABusinessUnitAsTheConsoleDoes(t *testing.T) {
+	p := newPlatform(t)
+	agent, err := agentAt(t, hostedOn(t, p).URL, goodToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: "bu_create", Arguments: map[string]any{"name": "payments"}})
+	if err != nil || created.IsError {
+		t.Fatalf("%v, %s", err, textOf(t, created))
+	}
+	if text := textOf(t, created); !strings.Contains(text, "bu-9") || !strings.Contains(text, "PAYMENTS") {
+		t.Fatalf("bu_create = %s", text)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	want := []string{
+		"Bearer " + goodToken + " create PAYMENTS",
+		"setup /core/setup/projects/bu-9/provision",
+		"setup /core/setup/users/self/ensure",
+	}
+	if strings.Join(p.calls, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("calls = %q", p.calls)
 	}
 }

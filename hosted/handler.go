@@ -214,6 +214,14 @@ type contextOf struct{ c caller }
 
 func (s contextOf) Load() (config.Context, error) { return s.c.context, nil }
 
+// Update gives a command the context as its change leaves it, for the call it runs in: a
+// business unit created is one the call acts in, and the next call names it.
+func (s contextOf) Update(_ context.Context, change func(*config.Context)) (config.Context, error) {
+	c := s.c.context
+	change(&c)
+	return c, nil
+}
+
 func (s contextOf) Save(config.Context) error {
 	return errors.New("the context of a hosted call is not kept: give business_unit and env on each call")
 }

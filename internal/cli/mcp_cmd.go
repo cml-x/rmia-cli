@@ -232,25 +232,7 @@ func commandsFor(d Deps) mcpserver.Root {
 func NewMCPServer(d Deps, instructions string) (*mcp.Server, error) {
 	// The input is the protocol: nobody is there to answer a question.
 	d.Prompt = nil
-	tools := mcpTools
-	if instructions == mcpserver.Hosted {
-		tools = hostedTools()
-	}
-	return mcpserver.New(d.Version, instructions, commandsFor(d), tools, mcpFamilies())
-}
-
-// localOnly are the tools rmia mcp serve gives and the hosted server does not, until it is
-// decided otherwise: creating a business unit is left to the person, from the console or rmia.
-var localOnly = map[string]bool{"bu create": true}
-
-func hostedTools() []mcpserver.Entry {
-	tools := make([]mcpserver.Entry, 0, len(mcpTools))
-	for _, t := range mcpTools {
-		if !localOnly[t.Command] {
-			tools = append(tools, t)
-		}
-	}
-	return tools
+	return mcpserver.New(d.Version, instructions, commandsFor(d), mcpTools, mcpFamilies())
 }
 
 func newMCPCommand(d Deps) *cobra.Command {
