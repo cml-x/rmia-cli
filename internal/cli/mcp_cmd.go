@@ -14,36 +14,167 @@ var (
 	mcpPolicy   = mcpserver.Arg{Name: "name", Description: "the name of the network policy, as policy_list gives it"}
 	mcpPart     = mcpserver.Arg{Name: "part", Description: "the part of the environment, as <kind>/<name>: service/<service>, link/<link>, policy/<policy> or destination/<name>"}
 	mcpCapacity = mcpserver.Arg{Name: "capacity", Description: "the identifier of the capacity, as capacity_list gives it"}
+	mcpName     = mcpserver.Arg{Name: "name", Description: "the name of the object, as resource_list gives it"}
+	mcpSecret   = mcpserver.Arg{Name: "name", Description: "the name of the configuration, as secret_list gives it"}
 )
 
-// mcpTools are the commands an agent reaches through MCP. The commands that sign in, that
-// change the context of the machine or that reach a server over SSH stay out of it.
+func mcpArgs(args ...mcpserver.Arg) []mcpserver.Arg { return args }
+
+// mcpTools are the commands an agent reaches through MCP, one tool each. The commands that
+// sign in, that change the context of the machine or that reach a server over SSH stay out of
+// it, and so do those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
 	{Command: "whoami"},
 	{Command: "cluster list"},
 	{Command: "target list"},
+	{Command: "target delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "target", Description: "the target, by its name or its alias, as target_list gives it"})},
 	{Command: "env list"},
 	{Command: "env status"},
+	{Command: "env delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "environment", Description: "the environment, by its name or its alias, as env_list gives it"})},
 	{Command: "service list"},
-	{Command: "service status", Args: []mcpserver.Arg{mcpService}},
-	{Command: "service set", Kind: mcpserver.Write, Args: []mcpserver.Arg{mcpService}},
-	{Command: "service apply", Kind: mcpserver.Write, Args: []mcpserver.Arg{mcpService}},
-	{Command: "service recycle", Kind: mcpserver.Destructive, Args: []mcpserver.Arg{mcpService}},
+	{Command: "service status", Args: mcpArgs(mcpService)},
+	{Command: "service set", Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
+	{Command: "service apply", Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
+	{Command: "service recycle", Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
+	{Command: "service delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
 	{Command: "link list"},
-	{Command: "link status", Args: []mcpserver.Arg{mcpLink}},
-	{Command: "link apply", Kind: mcpserver.Write, Args: []mcpserver.Arg{mcpLink}},
+	{Command: "link status", Args: mcpArgs(mcpLink)},
+	{Command: "link apply", Kind: mcpserver.Write, Args: mcpArgs(mcpLink)},
+	{Command: "link delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpLink)},
 	{Command: "policy list"},
-	{Command: "policy status", Args: []mcpserver.Arg{mcpPolicy}},
-	{Command: "policy apply", Kind: mcpserver.Write, Args: []mcpserver.Arg{mcpPolicy}},
-	{Command: "capacity list", Args: []mcpserver.Arg{mcpPart}},
-	{Command: "capacity show", Args: []mcpserver.Arg{mcpPart, mcpCapacity}},
-	{Command: "capacity enable", Kind: mcpserver.Write, Args: []mcpserver.Arg{mcpPart, mcpCapacity}},
-	{Command: "capacity disable", Kind: mcpserver.Destructive, Args: []mcpserver.Arg{mcpPart, mcpCapacity}},
-	{Command: "app show", Args: []mcpserver.Arg{mcpPart}},
-	{Command: "app workflow", Args: []mcpserver.Arg{mcpPart}},
-	{Command: "app instances", Args: []mcpserver.Arg{mcpPart}},
-	{Command: "app endpoints", Args: []mcpserver.Arg{mcpPart}},
+	{Command: "policy status", Args: mcpArgs(mcpPolicy)},
+	{Command: "policy apply", Kind: mcpserver.Write, Args: mcpArgs(mcpPolicy)},
+	{Command: "policy delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpPolicy)},
+	{Command: "log destination delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the destination of the logs"})},
+	{Command: "log flow delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the flow of logs"})},
+	{Command: "capacity list", Args: mcpArgs(mcpPart)},
+	{Command: "capacity show", Args: mcpArgs(mcpPart, mcpCapacity)},
+	{Command: "capacity enable", Kind: mcpserver.Write, Args: mcpArgs(mcpPart, mcpCapacity)},
+	{Command: "capacity disable", Kind: mcpserver.Destructive, Args: mcpArgs(mcpPart, mcpCapacity)},
+	{Command: "app show", Args: mcpArgs(mcpPart)},
+	{Command: "app workflow", Args: mcpArgs(mcpPart)},
+	{Command: "app instances", Args: mcpArgs(mcpPart)},
+	{Command: "app endpoints", Args: mcpArgs(mcpPart)},
 	{Command: "project list"},
+	{Command: "project delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the project, as project_list gives it"})},
+	{Command: "secret templates"},
+	{Command: "secret template", Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},
+	{Command: "secret list"},
+	{Command: "secret show", Args: mcpArgs(mcpSecret)},
+	{Command: "secret distributions", Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of one configuration, to keep its distributions only", Optional: true})},
+	{Command: "secret distribute", Kind: mcpserver.Write, Args: mcpArgs(mcpSecret)},
+	{Command: "secret undistribute", Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
+	{Command: "secret delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
+}
+
+// The objects deployed in an environment share their commands: one tool serves a command for
+// all their kinds, so that ten kinds do not make ten times the tools.
+var (
+	mcpKinds = []mcpserver.Member{
+		{Value: "integration", Command: "integration"},
+		{Value: "integration-group", Command: "group"},
+		{Value: "api-gateway", Command: "api gateway"},
+		{Value: "api-upstream", Command: "api upstream"},
+		{Value: "api-instance", Command: "api instance"},
+		{Value: "api-auth-gateway", Command: "api auth-gateway"},
+		{Value: "api-group", Command: "api group"},
+		{Value: "stream-cluster", Command: "stream cluster"},
+		{Value: "stream-user", Command: "stream user"},
+		{Value: "stream-topic", Command: "stream topic"},
+	}
+	mcpGroupKinds = []mcpserver.Member{mcpKinds[1], mcpKinds[6]}
+	mcpPlainKinds = append(append([]mcpserver.Member{mcpKinds[0]}, mcpKinds[2:6]...), mcpKinds[7:]...)
+)
+
+const mcpKindsAre = `the kind of object: integration (Camel routes run by RMIA Integration Engine), integration-group (integrations deployed together), api-gateway, api-upstream (a service an API calls), api-instance (a service published on a gateway), api-auth-gateway (gives tokens to the callers of the APIs), api-group (API instances deployed together), stream-cluster, stream-user and stream-topic (RMIA Event Streams, which must be active in the environment)`
+
+// mcpFamily serves the command verb of each kind as one tool.
+func mcpFamily(name, verb string, kind mcpserver.Kind, kinds []mcpserver.Member, title, description string, args ...mcpserver.Arg) mcpserver.Family {
+	members := make([]mcpserver.Member, 0, len(kinds))
+	for _, k := range kinds {
+		members = append(members, mcpserver.Member{Value: k.Value, Command: k.Command + " " + verb})
+	}
+	return mcpserver.Family{
+		Name: name, Title: title, Description: description, Kind: kind,
+		KindDescription: mcpKindsAre, Args: args, Members: members,
+	}
+}
+
+func mcpFamilies() []mcpserver.Family {
+	optionalName := mcpserver.Arg{Name: "name", Description: "the name to give it; without one it gets the name the console proposes, which stream-cluster and stream-topic do not have", Optional: true}
+	create := mcpFamily("resource_create", "create", mcpserver.Write, mcpKinds,
+		"Create an integration, an API object or a messaging object in the environment",
+		`Creates the object as the panel of the console does: the same checks, the same settings, the same policies added with it. The routes of an integration come inline (routes) or from a project (project, ref).
+
+Needs:    the environment of whoami, or env.
+Writes:   the object in the platform, bound to the environment. Nothing is deployed unless apply is true.
+Again:    refused when the name is taken.
+Next:     resource_apply, then resource_status.`, optionalName)
+	create.Files = []string{"routes"}
+	set := mcpFamily("resource_set", "set", mcpserver.Write, mcpPlainKinds,
+		"Change the settings of an integration, an API object or a messaging object",
+		`The keys given replace those the object has, the others stay. Nothing is deployed until it is applied.
+
+Writes:   the settings of the object.
+Again:    safe.
+Next:     resource_apply.`, mcpName)
+	set.Files = []string{"routes"}
+	return []mcpserver.Family{
+		mcpFamily("resource_list", "list", mcpserver.Read, mcpKinds,
+			"List the integrations, the API objects or the messaging objects of the environment",
+			`Lists the objects of one kind in the environment, each with its state as the console reads it: a label and a signal.
+
+Needs:    the environment of whoami, or env.
+Writes:   nothing.`),
+		mcpFamily("resource_status", "status", mcpserver.Read, mcpKinds,
+			"Show an integration, an API object or a messaging object as its page in the console",
+			`Reads in one call what the detail page of the console shows: the state in the environment, the problems the platform reports, the step under way, the last revision, the components, the instances and the endpoints.
+
+Writes:   nothing.`, mcpName),
+		create,
+		set,
+		mcpFamily("resource_apply", "apply", mcpserver.Write, mcpKinds,
+			"Deploy an integration, an API object or a messaging object in the environment",
+			`Deploys the object with the workflow of the environment, as from the console. With wait, follows the deployment until it settles and gives the state.
+
+Writes:   a new revision of the object, deployed.
+Again:    safe; refused while nothing changed, unless force is true.
+Next:     resource_status.`, mcpName),
+		mcpFamily("resource_recycle", "recycle", mcpserver.Destructive, mcpKinds,
+			"Undeploy an integration, an API object or a messaging object, keeping its settings",
+			`Undeploys the object from the environment, as the Undeploy entry of the console: what it runs is stopped and removed, its settings stay. Ask the user first.
+
+Again:    safe.
+Next:     resource_apply to deploy it again, or resource_delete.`, mcpName),
+		mcpFamily("resource_delete", "delete", mcpserver.Destructive, mcpKinds,
+			"Delete an integration, an API object or a messaging object with its settings",
+			`Deletes the object for good. As in the console, it is refused while the object is deployed in an environment: recycle it first. yes stands for the confirmation of the user: ask them before giving it.
+
+Again:    refused: it no longer exists.`, mcpName),
+		mcpFamily("resource_capacity_set", "capacity set", mcpserver.Write, mcpPlainKinds,
+			"Enable a capacity of an object in the environment, or change its settings",
+			`Enables the capacity for this environment, or replaces its settings, bound to the deploy step of the environment as the console binds it. resource_status lists the capacities of the object.
+
+Again:    safe: the settings are replaced.
+Next:     resource_apply.`, mcpName, mcpCapacity),
+		mcpFamily("resource_capacity_reset", "capacity reset", mcpserver.Destructive, mcpPlainKinds,
+			"Take back the setting of a capacity made for the environment",
+			`Removes what was set for this environment: the object has the capacity again as it is set for all environments, or not at all.
+
+Again:    refused when nothing is set.
+Next:     resource_apply.`, mcpName, mcpCapacity),
+		mcpFamily("group_bind", "bind", mcpserver.Write, mcpGroupKinds,
+			"Bind a group to the environment, so that it can be deployed there",
+			`Binds an integration group or an API group to the environment, as the console does when a group is opened in another environment.
+
+Again:    refused: it is bound already.
+Next:     resource_apply.`, mcpName),
+		mcpFamily("group_unbind", "unbind", mcpserver.Destructive, mcpGroupKinds,
+			"Take a group out of the environment, with what it runs there",
+			`Takes an integration group or an API group out of the environment, as the Remove environment entry of the console: what it runs there is removed with it. Ask the user first.
+
+Again:    refused: it is not bound.`, mcpName),
+	}
 }
 
 // commandsFor builds the commands again for one tool call, printing to out.
@@ -75,10 +206,14 @@ func newMCPServeCommand(d Deps) *cobra.Command {
 of rmia, named after it: service_status is rmia service status. Its description is the help of
 the command, its input the arguments and the options, and it answers what -o json prints.
 
-The tools read and change environments and their parts: lists, states, settings, apply,
-capacities, and the application behind a part. A tool that takes something down says so to the
-application, which can ask before the call. rmia login, set-bu, set-env and the commands that
-reach a server over SSH are not served.
+The tools read, change and delete environments, their parts, integrations, the objects of API
+Manager and of RMIA Event Streams, and configurations. The objects that share their commands
+share their tools: resource_status takes a kind, such as integration or stream-topic. A tool
+that deletes or takes something down says so to the application, which can ask before the call.
+
+rmia login, set-bu, set-env and the commands that reach a server over SSH are not served, nor
+are rmia secret reveal, create and set: the values of a configuration do not pass through an
+agent.
 
 Needs:    rmia login, done in a terminal; rmia set-bu and rmia set-env, or business_unit and env
           given on each call.
@@ -88,7 +223,7 @@ Again:    safe; each application starts its own server.`,
 		Example: "  rmia mcp serve",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			server, err := mcpserver.New(d.Version, commandsFor(d), mcpTools)
+			server, err := mcpserver.New(d.Version, commandsFor(d), mcpTools, mcpFamilies())
 			if err != nil {
 				return err
 			}

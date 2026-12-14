@@ -15,7 +15,7 @@ import (
 // agentOf connects a client to the MCP server of rmia, as an agent's application does.
 func agentOf(t *testing.T, d Deps) *mcp.ClientSession {
 	t.Helper()
-	server, err := mcpserver.New("test", commandsFor(d), mcpTools)
+	server, err := mcpserver.New("test", commandsFor(d), mcpTools, mcpFamilies())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +49,8 @@ func TestMCPServesEachToolWithTheHelpAndTheHintsOfItsCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Tools) != len(mcpTools) {
-		t.Fatalf("%d tools for %d entries", len(listed.Tools), len(mcpTools))
+	if want := len(mcpTools) + len(mcpFamilies()); len(listed.Tools) != want {
+		t.Fatalf("%d tools for %d entries", len(listed.Tools), want)
 	}
 	tools := map[string]*mcp.Tool{}
 	for _, tool := range listed.Tools {
@@ -138,6 +138,71 @@ func TestMCPToolReportsAnErrorToTheAgent(t *testing.T) {
 		}
 		if !result.IsError || strings.TrimSpace(textOf(t, result)) == "" {
 			t.Errorf("%s: answered %q without an error", name, textOf(t, result))
+		}
+	}
+}
+
+func TestMCPFamilyRunsTheCommandOfTheKindGiven(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{
+		"GET /cloud/v1/environments":            envList,
+		"POST /platform/v1/integrations/create": `{"environment":"nabc","application":"a9","component":"orders"}`,
+	}}
+	agent := agentOf(t, depsWith(inProd(), api))
+	result, err := agent.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "resource_create",
+		Arguments: map[string]any{
+			"kind": "integration", "name": "orders",
+			"routes": []any{map[string]any{"name": "orders.yaml", "content": "- from:\n    uri: timer:tick\n"}},
+		},
+	})
+	if err != nil || result.IsError {
+		t.Fatalf("%v, %s", err, textOf(t, result))
+	}
+	var create apiCall
+	for _, call := range api.calls {
+		if call.path == "/platform/v1/integrations/create" {
+			create = call
+		}
+	}
+	properties, _ := create.body["properties"].(map[string]any)
+	sources, _ := properties["sources"].([]any)
+	if len(sources) != 1 || sources[0].(map[string]any)["name"] != "orders.yaml" || !strings.Contains(sources[0].(map[string]any)["content"].(string), "timer:tick") {
+		t.Fatalf("body = %+v", create.body)
+	}
+}
+
+func TestMCPFamilyRefusesWhatItsKindDoesNotTake(t *testing.T) {
+	agent := agentOf(t, depsWith(inProd(), &fakeAPI{}))
+	for name, arguments := range map[string]map[string]any{
+		"no kind":                    {"name": "orders"},
+		"an unknown kind":            {"kind": "queue", "name": "orders"},
+		"an option of another kind":  {"kind": "api-gateway", "name": "edge", "cluster": "bus"},
+		"a file with a folder in it": {"kind": "integration", "name": "orders", "routes": []any{map[string]any{"name": "../orders.yaml", "content": "x"}}},
+	} {
+		result, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: "resource_create", Arguments: arguments})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !result.IsError {
+			t.Errorf("%s: answered %q without an error", name, textOf(t, result))
+		}
+	}
+}
+
+func TestMCPKeepsTheValuesOfConfigurationsOutOfReach(t *testing.T) {
+	listed, err := agentOf(t, Deps{}).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Tools {
+		switch tool.Name {
+		case "secret_reveal", "secret_create", "secret_set", "login", "set_bu", "set_env":
+			t.Errorf("%s is served", tool.Name)
+		}
+		if strings.Contains(tool.Name, "delete") || strings.Contains(tool.Name, "recycle") {
+			if hint := tool.Annotations.DestructiveHint; hint == nil || !*hint {
+				t.Errorf("%s is not marked as destructive", tool.Name)
+			}
 		}
 	}
 }

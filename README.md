@@ -68,17 +68,22 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves 25 commands as tools over the standard input and
-output, with the session of `rmia login`:
+application starts `rmia mcp serve`, which serves the commands as 52 tools over the standard input
+and output, with the session of `rmia login`:
 
 ```json
 { "mcpServers": { "rmia": { "command": "rmia", "args": ["mcp", "serve"] } } }
 ```
 
 A tool is one command, named after it (`service_status` for `rmia service status`), described by
-the help of the command and answering what `-o json` prints. The tools read and change
-environments and their parts; signing in, the context of the machine and the commands over SSH
-stay in the terminal.
+the help of the command and answering what `-o json` prints. The integrations, the objects of API
+Manager and those of RMIA Event Streams share their tools: `resource_status` takes a `kind`, such
+as `integration` or `stream-topic`. A tool that deletes or undeploys is marked as destructive, so
+that the application can ask first.
+
+Signing in, the context of the machine and the commands over SSH stay in the terminal. So do
+`rmia secret reveal`, `create` and `set`: the values of a configuration do not pass through an
+agent.
 
 ## Code
 

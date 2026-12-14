@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -28,17 +29,38 @@ const (
 )
 
 // Arg names a positional argument of a command.
-type Arg struct{ Name, Description string }
+type Arg struct {
+	Name, Description string
+	Optional          bool
+}
 
 // Entry exposes one command, given by its path without rmia, such as "service status".
 type Entry struct {
 	Command string
 	Kind    Kind
 	Args    []Arg
+	// Files are the options that take the path of a file. The agent gives each file as a name
+	// and a content, written to a temporary folder for the time of the call.
+	Files []string
 }
 
 // Name is the name of the tool: the path of the command, joined by underscores.
 func (e Entry) Name() string { return strings.Join(strings.Fields(e.Command), "_") }
+
+// Family exposes as one tool the same command of several kinds of objects, such as the status
+// of an integration, of an API gateway and of a topic. The input says which kind is meant.
+type Family struct {
+	Name, Title, Description string
+	Kind                     Kind
+	// KindDescription says what each kind is.
+	KindDescription string
+	Args            []Arg
+	Files           []string
+	Members         []Member
+}
+
+// Member is one kind of a family: the value the agent gives, and the command it stands for.
+type Member struct{ Value, Command string }
 
 // Root builds the command tree of rmia, writing what the commands print to out. It is called
 // once per tool call: a cobra command keeps the options of its last run.
@@ -48,15 +70,16 @@ const instructions = `These tools are commands of the rmia CLI of RMIA Platform:
 
 Call whoami first: it gives the business unit and the environment the other tools act in. business_unit and env change them for one call. If it answers "not signed in", ask the user to run rmia login in a terminal.
 
-A state has a label and a signal: green ready, orange not ready, red failed, gray deploying or not activated. A change is written first (service_set, capacity_enable) and reaches the cluster with the apply tool of the part. Ask the user before a tool that takes something down or removes it.`
+A state has a label and a signal: green ready, orange not ready, red failed, gray deploying or not activated. A change is written first (service_set, capacity_enable, resource_set) and reaches the cluster with the apply tool of the part. Integrations, API objects and messaging objects go through the resource_ tools, with their kind. Ask the user before a tool that takes something down or removes it.`
 
 const (
 	settingsProperty    = "settings"
 	settingsDescription = "the settings as a JSON object, with the fields of the form in the console"
+	kindProperty        = "kind"
 )
 
-// New builds a server with one tool per entry.
-func New(version string, root Root, entries []Entry) (*mcp.Server, error) {
+// New builds a server with one tool per entry and one per family.
+func New(version string, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
@@ -66,7 +89,14 @@ func New(version string, root Root, entries []Entry) (*mcp.Server, error) {
 	)
 	tree := root(io.Discard)
 	for _, e := range entries {
-		t, err := newTool(tree, e)
+		t, err := toolOfEntry(tree, e)
+		if err != nil {
+			return nil, err
+		}
+		server.AddTool(t.definition(), t.handler(root))
+	}
+	for _, f := range families {
+		t, err := toolOfFamily(tree, f)
 		if err != nil {
 			return nil, err
 		}
@@ -85,69 +115,192 @@ type property struct {
 	required                      bool
 }
 
-type tool struct {
-	entry      Entry
-	short      string
-	long       string
+// member is one command a tool can run.
+type member struct {
+	value      string
 	path       []string
-	flags      []property
+	flags      map[string]property
 	settings   bool
 	jsonOutput bool
 }
 
-func newTool(tree *cobra.Command, e Entry) (*tool, error) {
-	path := strings.Fields(e.Command)
+type tool struct {
+	name, title, description string
+	kind                     Kind
+	args                     []Arg
+	files                    map[string]bool
+	// kinds describes the kind property of a family; empty for a tool of one command.
+	kinds   string
+	members []*member
+	// properties are the options of the members, in the order they first appear.
+	properties []property
+	settings   bool
+}
+
+func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
+	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files)}
+	cmd, err := t.add(tree, Member{Command: e.Command})
+	if err != nil {
+		return nil, err
+	}
+	needed, taken := positionals(cmd.Use)
+	if taken != len(e.Args) {
+		return nil, fmt.Errorf("mcp tool %q: the command takes %d arguments, the tool names %d", e.Command, taken, len(e.Args))
+	}
+	for i, a := range e.Args {
+		if a.Optional != (i >= needed) {
+			return nil, fmt.Errorf("mcp tool %q: %s is optional in the tool or in the command, not in both", e.Command, a.Name)
+		}
+	}
+	t.title, t.description = cmd.Short, cmd.Short
+	if strings.TrimSpace(cmd.Long) != "" {
+		t.description += "\n\n" + cmd.Long
+	}
+	return t, t.checkFiles()
+}
+
+func toolOfFamily(tree *cobra.Command, f Family) (*tool, error) {
+	t := &tool{
+		name: f.Name, title: f.Title, description: f.Title + "\n\n" + f.Description,
+		kind: f.Kind, args: f.Args, files: setOf(f.Files), kinds: f.KindDescription,
+	}
+	if len(f.Members) == 0 || strings.TrimSpace(f.KindDescription) == "" {
+		return nil, fmt.Errorf("mcp tool %q: a family has members and says what its kinds are", f.Name)
+	}
+	for _, m := range f.Members {
+		cmd, err := t.add(tree, m)
+		if err != nil {
+			return nil, err
+		}
+		if _, taken := positionals(cmd.Use); taken != len(f.Args) {
+			return nil, fmt.Errorf("mcp tool %q: %s takes %d arguments, the tool names %d", f.Name, m.Command, taken, len(f.Args))
+		}
+	}
+	return t, t.checkFiles()
+}
+
+// checkFiles refuses a file option no command of the tool has.
+func (t *tool) checkFiles() error {
+	for name := range t.files {
+		found := false
+		for _, p := range t.properties {
+			found = found || p.flag == name
+		}
+		if !found {
+			return fmt.Errorf("mcp tool %q: no command has an option --%s", t.name, name)
+		}
+	}
+	return nil
+}
+
+func setOf(names []string) map[string]bool {
+	set := map[string]bool{}
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
+
+// add reads the options of a command into the tool.
+func (t *tool) add(tree *cobra.Command, m Member) (*cobra.Command, error) {
+	path := strings.Fields(m.Command)
 	cmd, rest, err := tree.Find(path)
 	if err != nil || len(rest) > 0 || cmd == tree || cmd.HasSubCommands() {
-		return nil, fmt.Errorf("mcp tool %q: no such command", e.Command)
+		return nil, fmt.Errorf("mcp tool %q: no command %q", t.name, m.Command)
 	}
-	if want := positionals(cmd.Use); want != len(e.Args) {
-		return nil, fmt.Errorf("mcp tool %q: the command takes %d arguments, the tool names %d", e.Command, want, len(e.Args))
-	}
-	t := &tool{entry: e, short: cmd.Short, long: cmd.Long, path: path}
 	local := cmd.LocalFlags()
-	t.settings = local.Lookup("file") != nil && local.Lookup("set") != nil
-	t.jsonOutput = local.Lookup("output") != nil
+	one := &member{value: m.Value, path: path, flags: map[string]property{}}
+	one.settings = local.Lookup("file") != nil && local.Lookup("set") != nil
+	one.jsonOutput = local.Lookup("output") != nil
+	t.settings = t.settings || one.settings
 	local.VisitAll(func(f *pflag.Flag) {
 		switch {
 		case f.Name == "help" || f.Name == "output":
 			return
-		case t.settings && (f.Name == "file" || f.Name == "set"):
+		case one.settings && (f.Name == "file" || f.Name == "set"):
 			return
 		}
 		_, required := f.Annotations[cobra.BashCompOneRequiredFlag]
-		t.flags = append(t.flags, property{
+		p := property{
 			name:        strings.ReplaceAll(f.Name, "-", "_"),
 			flag:        f.Name,
 			kind:        f.Value.Type(),
 			description: strings.TrimSuffix(f.Usage, " (required)"),
 			required:    required,
-		})
+		}
+		if t.files[f.Name] {
+			p.kind = "files"
+		}
+		one.flags[p.name] = p
+		if !t.has(p.name) {
+			t.properties = append(t.properties, p)
+		}
 	})
-	return t, nil
+	t.members = append(t.members, one)
+	return cmd, nil
 }
 
-// positionals counts the arguments a command takes, from its usage line.
-func positionals(use string) int {
-	n := 0
-	for _, word := range strings.Fields(use)[1:] {
-		if strings.HasPrefix(word, "<") {
-			n++
+func (t *tool) has(name string) bool {
+	for _, p := range t.properties {
+		if p.name == name {
+			return true
 		}
 	}
-	return n
+	return false
+}
+
+// positionals counts the arguments a command needs and takes, from its usage line.
+func positionals(use string) (needed, taken int) {
+	for _, word := range strings.Fields(use)[1:] {
+		switch {
+		case strings.HasPrefix(word, "<"):
+			needed++
+			taken++
+		case strings.HasPrefix(word, "[<"):
+			taken++
+		}
+	}
+	return needed, taken
+}
+
+// kindsWith names the kinds that take an option, or nothing when they all do.
+func (t *tool) kindsWith(name string) []string {
+	var with []string
+	for _, m := range t.members {
+		if _, ok := m.flags[name]; ok {
+			with = append(with, m.value)
+		}
+	}
+	if len(with) == len(t.members) {
+		return nil
+	}
+	return with
 }
 
 func (t *tool) definition() *mcp.Tool {
 	properties := map[string]any{}
 	required := []string{}
-	for _, a := range t.entry.Args {
-		properties[a.Name] = map[string]any{"type": "string", "description": a.Description}
-		required = append(required, a.Name)
+	if t.kinds != "" {
+		values := make([]string, 0, len(t.members))
+		for _, m := range t.members {
+			values = append(values, m.value)
+		}
+		properties[kindProperty] = map[string]any{"type": "string", "enum": values, "description": t.kinds}
+		required = append(required, kindProperty)
 	}
-	for _, p := range t.flags {
+	for _, a := range t.args {
+		properties[a.Name] = map[string]any{"type": "string", "description": a.Description}
+		if !a.Optional {
+			required = append(required, a.Name)
+		}
+	}
+	for _, p := range t.properties {
+		only := t.kindsWith(p.name)
+		if len(only) > 0 {
+			p.description += " (" + kindProperty + " " + strings.Join(only, ", ") + " only)"
+		}
 		properties[p.name] = schemaOf(p)
-		if p.required {
+		if p.required && len(only) == 0 {
 			required = append(required, p.name)
 		}
 	}
@@ -158,19 +311,15 @@ func (t *tool) definition() *mcp.Tool {
 	if len(required) > 0 {
 		schema["required"] = required
 	}
-	description := t.short
-	if strings.TrimSpace(t.long) != "" {
-		description += "\n\n" + t.long
-	}
-	annotations := &mcp.ToolAnnotations{Title: t.short, ReadOnlyHint: t.entry.Kind == Read}
-	if t.entry.Kind != Read {
-		destructive := t.entry.Kind == Destructive
+	annotations := &mcp.ToolAnnotations{Title: t.title, ReadOnlyHint: t.kind == Read}
+	if t.kind != Read {
+		destructive := t.kind == Destructive
 		annotations.DestructiveHint = &destructive
 	}
 	return &mcp.Tool{
-		Name:        t.entry.Name(),
-		Title:       t.short,
-		Description: description,
+		Name:        t.name,
+		Title:       t.title,
+		Description: t.description,
 		InputSchema: schema,
 		Annotations: annotations,
 	}
@@ -186,6 +335,15 @@ func schemaOf(p property) map[string]any {
 	case "stringArray", "stringSlice":
 		s["type"] = "array"
 		s["items"] = map[string]any{"type": "string"}
+	case "files":
+		s["type"] = "array"
+		s["description"] = "files, each given by its name and its content: " + p.description
+		s["items"] = map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"name": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}},
+			"required":             []string{"name", "content"},
+			"additionalProperties": false,
+		}
 	default:
 		s["type"] = "string"
 	}
@@ -227,18 +385,60 @@ func (t *tool) run(ctx context.Context, root Root, raw json.RawMessage) (string,
 	return strings.TrimRight(out.String(), "\n"), err
 }
 
+// member is the command a call is for: the only one, or the one of the kind given.
+func (t *tool) member(input map[string]any) (*member, error) {
+	if t.kinds == "" {
+		return t.members[0], nil
+	}
+	value, _ := input[kindProperty].(string)
+	values := make([]string, 0, len(t.members))
+	for _, m := range t.members {
+		if m.value == value {
+			return m, nil
+		}
+		values = append(values, m.value)
+	}
+	return nil, fmt.Errorf("%s is one of %s", kindProperty, strings.Join(values, ", "))
+}
+
 // argv turns the input of a call into the arguments of the command. The positional arguments
 // come after "--", so that a value is never read as an option.
 func (t *tool) argv(input map[string]any) (argv []string, cleanup func(), err error) {
-	cleanup = func() {}
-	argv = append(argv, t.path...)
-	known := map[string]bool{}
-	for _, p := range t.flags {
-		known[p.name] = true
-		value, given := input[p.name]
-		if !given || value == nil {
-			if p.required {
-				return nil, cleanup, fmt.Errorf("%s is needed", p.name)
+	var temporary []string
+	cleanup = func() {
+		for _, path := range temporary {
+			_ = os.RemoveAll(path)
+		}
+	}
+	m, err := t.member(input)
+	if err != nil {
+		return nil, cleanup, err
+	}
+	argv = append(argv, m.path...)
+	known := map[string]bool{kindProperty: t.kinds != ""}
+	for _, shared := range t.properties {
+		known[shared.name] = true
+		value, given := input[shared.name]
+		given = given && value != nil
+		p, taken := m.flags[shared.name]
+		switch {
+		case given && !taken:
+			return nil, cleanup, fmt.Errorf("%s is not an argument for %s %s", shared.name, kindProperty, m.value)
+		case !given && taken && p.required:
+			return nil, cleanup, fmt.Errorf("%s is needed", p.name)
+		case !given:
+			continue
+		}
+		if p.kind == "files" {
+			folder, paths, err := writeFiles(p, value)
+			if folder != "" {
+				temporary = append(temporary, folder)
+			}
+			if err != nil {
+				return nil, cleanup, err
+			}
+			for _, path := range paths {
+				argv = append(argv, "--"+p.flag+"="+path)
 			}
 			continue
 		}
@@ -252,35 +452,74 @@ func (t *tool) argv(input map[string]any) (argv []string, cleanup func(), err er
 		known[settingsProperty] = true
 		if value, given := input[settingsProperty]; given && value != nil {
 			settings, ok := value.(map[string]any)
-			if !ok {
+			switch {
+			case !m.settings:
+				return nil, cleanup, fmt.Errorf("%s is not an argument for %s %s", settingsProperty, kindProperty, m.value)
+			case !ok:
 				return nil, cleanup, fmt.Errorf("%s is a JSON object", settingsProperty)
 			}
 			file, err := writeSettings(settings)
 			if err != nil {
 				return nil, cleanup, err
 			}
-			cleanup = func() { _ = os.Remove(file) }
+			temporary = append(temporary, file)
 			argv = append(argv, "--file="+file)
 		}
 	}
-	if t.jsonOutput {
+	if m.jsonOutput {
 		argv = append(argv, "--output=json")
 	}
 	argv = append(argv, "--")
-	for _, a := range t.entry.Args {
+	for i, a := range t.args {
 		known[a.Name] = true
-		value, ok := input[a.Name].(string)
-		if !ok || strings.TrimSpace(value) == "" {
+		value, given := input[a.Name]
+		text, ok := value.(string)
+		switch {
+		case (!given || value == nil) && a.Optional:
+			for _, later := range t.args[i+1:] {
+				if input[later.Name] != nil {
+					return nil, cleanup, fmt.Errorf("%s is needed when %s is given", a.Name, later.Name)
+				}
+			}
+			continue
+		case !ok || strings.TrimSpace(text) == "":
 			return nil, cleanup, fmt.Errorf("%s is needed", a.Name)
 		}
-		argv = append(argv, value)
+		argv = append(argv, text)
 	}
 	for name := range input {
 		if !known[name] {
-			return nil, cleanup, fmt.Errorf("%s is not an argument of %s", name, t.entry.Name())
+			return nil, cleanup, fmt.Errorf("%s is not an argument of %s", name, t.name)
 		}
 	}
 	return argv, cleanup, nil
+}
+
+// writeFiles writes the files an agent gave by name and content into a temporary folder, and
+// gives their paths. The folder is returned even on an error, to be removed.
+func writeFiles(p property, value any) (folder string, paths []string, err error) {
+	items, ok := value.([]any)
+	if !ok {
+		return "", nil, fmt.Errorf("%s is a list of files, each with a name and a content", p.name)
+	}
+	folder, err = os.MkdirTemp("", "rmia-files-*")
+	if err != nil {
+		return "", nil, err
+	}
+	for _, item := range items {
+		file, _ := item.(map[string]any)
+		name, _ := file["name"].(string)
+		content, hasContent := file["content"].(string)
+		if name == "" || name != filepath.Base(name) || name == "." || name == ".." || !hasContent {
+			return folder, nil, fmt.Errorf("%s: each file has a name without a folder, and a content", p.name)
+		}
+		path := filepath.Join(folder, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			return folder, nil, err
+		}
+		paths = append(paths, path)
+	}
+	return folder, paths, nil
 }
 
 func flagArgs(p property, value any) ([]string, error) {

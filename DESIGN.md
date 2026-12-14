@@ -128,15 +128,21 @@ its message, so that the agent can correct its call.
 
 | Choice | Reason |
 |---|---|
-| A chosen list, `mcpTools` in `internal/cli/mcp_cmd.go` | Each tool takes room in the context of the agent on every request. The list holds what reads and changes an environment and its parts |
+| A chosen list, `mcpTools` in `internal/cli/mcp_cmd.go` | Each tool takes room in the context of the agent on every request. The list holds what reads, changes and deletes an environment, its parts and its objects |
+| One tool for the same command of ten kinds, `mcpFamilies` | Integrations, groups, API objects and messaging objects share their commands. `resource_status` with a `kind` stands for ten commands; one tool each would be about 135 tools instead of 52 |
+| An option some kinds lack says which kinds take it | `cluster` is for `stream-user` and `stream-topic`; given for another kind, the call is refused before the command runs |
+| `--routes` takes files as a name and a content | Written to a temporary folder for the time of the call, under the name given, which sets the language of the route |
+| `secret reveal`, `create` and `set` left out | The values of a configuration do not pass through an agent; it reads templates, lists, distributes and deletes |
 | `login`, `set-bu`, `set-env`, `install`, `add node` left out | They open a browser, change the defaults of the machine or reach a server over SSH |
 | `--file` and `--set` become one `settings` object | An agent without a shell has no file to give; the object goes through a temporary file |
 | No `output` property | The answer is always the JSON of the platform |
 | Positional arguments after `--` | A value starting with a dash is never read as an option |
-| Hints: read-only, write, destructive | Set per entry of the list; `recycle` and `capacity disable` are destructive, so that the application can ask first |
+| Hints: read-only, write, destructive | Set per entry of the list; `delete`, `recycle`, `unbind`, `undistribute`, `capacity disable` and `capacity reset` are destructive, so that the application can ask first |
+| `--yes` stays an input of the tools that have it | The agent states the confirmation of the user, as the command line does |
 
 A command added to the list needs its positional arguments named there; the server refuses to
-start when their number differs from the usage line, and the tests of `mcp_test.go` start it.
+start when their number differs from the usage line, and the tests of `mcp_test.go` start it. A
+family has its description written in the list, since the help of each kind names its own.
 
 The same list will back a server over HTTP, hosted by the platform for the agents that cannot
 start a local command. There the session comes from the sign-in of the caller, not from
