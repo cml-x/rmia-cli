@@ -110,8 +110,8 @@ go vet ./... && go test ./...
 go build -o rmia ./cmd/rmia
 ```
 
-The code is kept on GitHub (`origin`) and on GitLab (`camelx`,
-`gitlab.camelx.io:intergrations/cmlx/rmia-cli`); push to both. The pipeline of GitLab
+The code is kept on GitHub (`origin`) and on GitLab (`gitlab`,
+`gitlab.com:intergrations/cmlx/rmia-cli`); push to both. The pipeline of GitLab
 (`.gitlab-ci.yml`) checks and tests each push. On a tag `v*` it builds Linux, macOS and Windows
 (amd64, arm64) with GoReleaser and publishes the archives, `checksums.txt` and `install.sh` as a
 release of GitHub, where the install command downloads them. It includes `build-args.yml` of
@@ -119,5 +119,5 @@ release of GitHub, where the install command downloads them. It includes `build-
 and `EXTERNAL_REGISTRY_PASSWORD`.
 
 ```sh
-git tag v0.3.0 && git push camelx v0.3.0
+git tag v0.3.0 && git push gitlab v0.3.0
 ```
