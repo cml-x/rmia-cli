@@ -38,13 +38,19 @@ rmia enable otel --cluster paris-1
 | `rmia add node` | Joins a host to the cluster of a k3s server as an agent, at the server's version, over WireGuard; opens the ports k3s needs between the two |
 | `rmia enable <addon>`, `rmia disable <addon>` | Add the cluster to an addon the platform has set up, such as `otel`, or remove it. The platform gives the settings and keeps the list of addons |
 | `rmia create cluster` | Registers the cluster for the business unit of `set-bu`, or of `--business-unit`, or for the whole organization with `--org`. The kubeconfig comes from `--kubeconfig` or from the host over SSH |
+| `rmia set-env <environment>` | Records the environment the next commands act in; `--env` changes it for one command |
+| `rmia cluster`, `rmia target`, `rmia env` | List the clusters, create and delete targets and environments, read the state of an environment |
+| `rmia service`, `rmia link`, `rmia policy`, `rmia log` | Activate, apply, follow, recycle and delete the parts of an environment, as its pages in the console |
+| `rmia capacity` | List, enable and disable the capacities of a part, with the fields of their forms |
+| `rmia app` | Read the KubeVela application behind a part: state, components, resources, pods, endpoints, revisions, workflow, deployments |
+| `rmia project` | List the projects and templates of the business unit, create a project and write its files here, fetch one, choose the Git source |
 
 SSH takes a key only, from `--ssh-key` or the SSH agent, and checks `~/.ssh/known_hosts`. A host
 that is not listed there is refused until you check its key and run again with `--accept-new-host`.
 A user other than root needs `sudo` without password. Every command can be run again.
 
 `--business-unit` and `--org` replace the business unit of `set-bu` for one command. To sign in
-elsewhere than the region of the file, `rmia login` takes `--issuer`, `--api-url` and `--client-id`.
+elsewhere than the region of the file, `rmia login` takes `--issuer` and `--api-url`.
 
 ## Code
 
@@ -56,7 +62,7 @@ is tested alone and can be replaced without touching the others.
 | `cmd/rmia` | Composition root: builds the real collaborators and hands them to the commands |
 | `internal/cli` | Cobra commands. They know the interfaces of `deps.go` only |
 | `internal/auth` | Browser sign-in with PKCE, device sign-in, storage of the session, renewal of the access token |
-| `internal/config` | `~/.rmia/config.json`, regions and their client ids |
+| `internal/config` | `~/.rmia/config.json` and the address of each region |
 | `internal/platform` | Calls to the API of the platform |
 | `internal/remote` | `Runner` interface, SSH implementation, sudo wrapper, file helpers |
 | `internal/k3s` | Installation of a k3s server as a list of steps over a `Runner` |

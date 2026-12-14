@@ -30,7 +30,13 @@ func newAddonCommand(d Deps, enabled bool) *cobra.Command {
 		Long: short + `.
 
 The platform sets up each addon once; this command only adds your cluster to it, or removes it.
-The settings of the addon, such as where the telemetry goes, are given by the platform.`,
+The settings of the addon, such as where the telemetry goes, are given by the platform.
+
+Needs:    rmia login; the cluster registered (rmia create cluster); a business unit (rmia set-bu,
+          --business-unit) or --org, the one the cluster serves.
+Writes:   the list of clusters of the addon in the platform; nothing on the cluster itself.
+Prints:   the new state of the addon for the cluster, or that it already was in it.
+Again:    safe.`,
 		Example: "  rmia " + verb + " otel --cluster paris-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -57,7 +63,7 @@ The settings of the addon, such as where the telemetry goes, are given by the pl
 		},
 	}
 	cmd.Flags().StringVar(&cluster, "cluster", "", "name of the cluster")
-	_ = cmd.MarkFlagRequired("cluster")
+	requireFlags(cmd, "cluster")
 	owner.bind(cmd, "a cluster that serves")
 	return cmd
 }

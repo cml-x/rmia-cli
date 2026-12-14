@@ -67,7 +67,7 @@ func TestDeviceLoginThenRefresh(t *testing.T) {
 	defer srv.Close()
 	var shown strings.Builder
 	creds, err := DeviceLogin{HTTP: srv.Client(), Out: &shown}.Login(context.Background(),
-		config.Profile{Issuer: srv.URL, ClientID: "cli", APIURL: "https://api.example.com"})
+		config.Profile{Issuer: srv.URL, ClientID: "cli", APIURL: "https://api.example.com", Scopes: []string{"openid", "offline_access"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,9 +97,9 @@ func TestDeviceLoginThenRefresh(t *testing.T) {
 	}
 }
 
-func TestLoginWithoutClientIDSaysHowToGiveOne(t *testing.T) {
+func TestLoginWithoutSettingsSaysHowToGetThem(t *testing.T) {
 	_, err := DeviceLogin{HTTP: http.DefaultClient, Out: io.Discard}.Login(context.Background(), config.Profile{Issuer: "https://auth.example.com"})
-	if err == nil || !strings.Contains(err.Error(), "--client-id") {
+	if err == nil || !strings.Contains(err.Error(), "rmia config init") {
 		t.Fatalf("err = %v", err)
 	}
 }

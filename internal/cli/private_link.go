@@ -21,7 +21,15 @@ from the file of the link in the console (Download the file): WireGuard or IPsec
 
 For WireGuard, the private key is made on the host and kept there; the command prints the public
 key to enter in the link. For IPsec, give the shared key agreed with the environment in a file
-(--psk-file). The environment opens the tunnel: this side waits for it.`,
+(--psk-file). The environment opens the tunnel: this side waits for it.
+
+Needs:    the file of the link; SSH access to the host with a key (--ssh-key or the SSH agent), the host in known_hosts or --accept-new-host; for IPsec, --psk-file.
+Writes:   the WireGuard interface or the strongSwan connection on the host, and its firewall rule.
+Prints:   the address and, for WireGuard, the public key to enter in the link; or that the
+          environment is connected.
+Again:    safe; the key made on the host is kept. Run it again to see the tunnel connected.`,
+		Example: `  rmia install private-link --file prod-erp-wireguard.conf --host 198.51.100.7 --user ubuntu
+  rmia install private-link --file prod-billing-ipsec.conf --psk-file psk.txt --host 198.51.100.8 --user ubuntu`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			target, err := ssh.target()
@@ -61,9 +69,7 @@ key to enter in the link. For IPsec, give the shared key agreed with the environ
 	fl.StringVar(&file, "file", "", "file of the link, <environment>-<link>-wireguard.conf or -ipsec.conf")
 	fl.StringVar(&name, "name", "", "name of the interface or connection on the host (default the name of the link)")
 	fl.StringVar(&pskFile, "psk-file", "", "IPsec: file holding the shared key agreed with the environment")
-	_ = cmd.MarkFlagRequired("file")
-	_ = cmd.MarkFlagRequired("host")
-	_ = cmd.MarkFlagRequired("user")
+	requireFlags(cmd, "file", "host", "user")
 	return cmd
 }
 

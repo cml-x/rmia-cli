@@ -14,8 +14,10 @@ import (
 
 func newAddCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "add",
-		Short: "Add machines to your clusters",
+		Use:     "add",
+		Short:   "Add machines to your clusters",
+		Long:    "Adds machines to a cluster installed with rmia install k3s. See rmia add node.",
+		Example: "  rmia add node --server-host 203.0.113.10 --host 203.0.113.11 --user ubuntu",
 	}
 	cmd.AddCommand(newAddNodeCommand(d))
 	return cmd
@@ -38,7 +40,14 @@ reached over SSH with the same user and key.
 
 The two hosts are taken to have public addresses only: each lets the other into the ports k3s
 needs, and the traffic between their pods runs over WireGuard. Turning WireGuard on restarts k3s
-on the server once. The agent gets the k3s version of the server.`,
+on the server once. The agent gets the k3s version of the server.
+
+Needs:    a server installed with rmia install k3s; SSH access to the host with a key (--ssh-key or the SSH agent), the host in known_hosts or --accept-new-host, the same user and key for both hosts.
+Writes:   k3s as an agent on --host; firewall rules on both hosts.
+Prints:   the name of the node once it is ready.
+Again:    safe; a node already in the cluster is kept.`,
+		Example: `  rmia add node --server-host 203.0.113.10 --host 203.0.113.11 --user ubuntu
+  rmia add node --server-host 203.0.113.10 --host 203.0.113.12 --user ubuntu --node-label zone=b`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			agentTarget, err := f.ssh.target()
@@ -91,9 +100,7 @@ on the server once. The agent gets the k3s version of the server.`,
 	fl.StringVar(&f.serverHost, "server-host", "", "address of the k3s server, host or host:port")
 	fl.StringSliceVar(&f.nodeLabels, "node-label", nil, "label of the new node, key=value")
 	fl.DurationVar(&f.wait, "wait", 5*time.Minute, "how long to wait for each node to be ready")
-	_ = cmd.MarkFlagRequired("server-host")
-	_ = cmd.MarkFlagRequired("host")
-	_ = cmd.MarkFlagRequired("user")
+	requireFlags(cmd, "server-host", "host", "user")
 	return cmd
 }
 

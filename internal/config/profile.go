@@ -9,10 +9,11 @@ import (
 // Profile is the platform the CLI talks to. It is chosen at login and kept with the tokens, so
 // that every later command reaches the same platform.
 type Profile struct {
-	Issuer   string `json:"issuer"`
-	ClientID string `json:"clientId"`
-	APIURL   string `json:"apiUrl"`
-	TokenURL string `json:"tokenUrl,omitempty"`
+	Issuer   string   `json:"issuer"`
+	ClientID string   `json:"clientId"`
+	APIURL   string   `json:"apiUrl"`
+	TokenURL string   `json:"tokenUrl,omitempty"`
+	Scopes   []string `json:"scopes,omitempty"`
 }
 
 // Home is the folder of the CLI's files, ~/.rmia unless RMIA_HOME says otherwise.

@@ -40,6 +40,13 @@ type AddonSwitch interface {
 	SetClusterAddon(ctx context.Context, r platform.AddonRequest) (platform.AddonState, error)
 }
 
+// PlatformAPI calls the API of the platform in a business unit, as the console does.
+type PlatformAPI interface {
+	Call(ctx context.Context, method, path, businessUnit string, in, out any) error
+	Text(ctx context.Context, path, businessUnit string) (content, filename string, err error)
+	Download(ctx context.Context, path, businessUnit string) (data []byte, filename string, err error)
+}
+
 type BusinessUnitLister interface {
 	BusinessUnits(ctx context.Context) ([]config.Named, error)
 }
@@ -55,9 +62,12 @@ type Deps struct {
 	DeviceAuth  Authenticator
 	Credentials CredentialStore
 	Context     ContextStore
-	Dialer      Dialer
+	// Settings reads what the platform of a region gives the CLI, before anyone is signed in.
+	Settings func(ctx context.Context, platformURL string) (config.Settings, error)
+	Dialer   Dialer
 	// Built on demand, from the stored credentials.
 	Clusters      func() (ClusterRegistry, error)
 	Addons        func() (AddonSwitch, error)
 	BusinessUnits func() (BusinessUnitLister, error)
+	API           func() (PlatformAPI, error)
 }

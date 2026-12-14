@@ -16,8 +16,10 @@ import (
 
 func newCreateCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "create",
-		Short: "Register resources with the platform",
+		Use:     "create",
+		Short:   "Register resources with the platform",
+		Long:    "Registers with RMIA Platform what you set up yourself. See rmia create cluster.",
+		Example: "  rmia create cluster --name paris-1 --host 203.0.113.10 --user ubuntu",
 	}
 	cmd.AddCommand(newCreateClusterCommand(d))
 	return cmd
@@ -37,10 +39,26 @@ func newCreateClusterCommand(d Deps) *cobra.Command {
 		Short: "Register a k3s cluster for a business unit or a whole organization",
 		Long: `Registers a cluster with the platform, which joins it from the hub.
 
+Two cases:
+  - You already run Kubernetes (any distribution): give its kubeconfig with --kubeconfig. Nothing
+    is installed; rmia only registers it.
+  - You start from bare servers: install k3s first with rmia install k3s (and rmia add node for
+    more machines), then register it with --kubeconfig set to the file install k3s wrote, or
+    with --host and --user to read it from the server over SSH.
+
 By default the cluster belongs to the business unit chosen with rmia set-bu, or to the one of
 --business-unit. With --org it belongs to the organization, and every business unit of it can
-use it. The platform sets the labels after
-checking your rights; you cannot register a cluster shared by every organization.`,
+use it. The platform sets the labels after checking your rights; you cannot register a cluster
+shared by every organization.
+
+Needs:    rmia login; a business unit (rmia set-bu, --business-unit) or --org; --kubeconfig, or
+          SSH access to the host with a key (--ssh-key or the SSH agent), the host in known_hosts or --accept-new-host.
+Writes:   the cluster in the platform; nothing on the host.
+Prints:   the cluster, its endpoint, its status and its labels.
+Next:     rmia enable <addon> --cluster <name>.`,
+		Example: `  rmia create cluster --name paris-1 --host 203.0.113.10 --user ubuntu
+  rmia create cluster --name paris-1 --kubeconfig ~/.rmia/clusters/203.0.113.10.yaml --alias "Paris 1"
+  rmia create cluster --name shared-1 --kubeconfig shared.yaml --org 298765432109876543`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			org, businessUnit, err := f.owner.resolve(d.Context)
@@ -85,7 +103,7 @@ checking your rights; you cannot register a cluster shared by every organization
 	fl.StringVar(&f.description, "description", "", "what the cluster is for")
 	fl.StringVar(&f.provider, "provider", "", "who hosts the cluster")
 	fl.StringVar(&f.region, "region", "", "where the cluster runs")
-	_ = cmd.MarkFlagRequired("name")
+	requireFlags(cmd, "name")
 	f.owner.bind(cmd, "the cluster serves")
 	cmd.MarkFlagsOneRequired("kubeconfig", "host")
 	cmd.MarkFlagsMutuallyExclusive("kubeconfig", "host")

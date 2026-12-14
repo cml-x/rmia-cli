@@ -47,58 +47,88 @@ func orElse(message, fallback string) string {
 
 const maxAnswer = 4 << 20
 
+// maxArchive bounds the archive of a repository.
+const maxArchive = 512 << 20
+
 func (c *Client) do(ctx context.Context, method, path string, header http.Header, in, out any) error {
+	data, _, err := c.send(ctx, method, path, header, in, maxAnswer)
+	if err != nil || out == nil || len(data) == 0 {
+		return err
+	}
+	return json.Unmarshal(data, out)
+}
+
+// send makes the request with the user's token and gives the body and headers of a success.
+func (c *Client) send(ctx context.Context, method, path string, header http.Header, in any, limit int64) ([]byte, http.Header, error) {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, body)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	token, err := c.Tokens.AccessToken(ctx)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	for name, values := range header {
 		req.Header[name] = values
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
+	if req.Header.Get("Accept") == "" {
+		req.Header.Set("Accept", "application/json")
+	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("the platform cannot be reached: %w", err)
+		return nil, nil, fmt.Errorf("the platform cannot be reached: %w", err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return err
+		return nil, nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, nil, fmt.Errorf("the answer of the platform is larger than %d MiB", limit>>20)
 	}
 	if resp.StatusCode >= 300 {
-		return &APIError{Status: resp.StatusCode, Message: messageOf(data)}
+		return nil, nil, &APIError{Status: resp.StatusCode, Message: messageOf(data)}
 	}
-	if out == nil || len(data) == 0 {
-		return nil
-	}
-	return json.Unmarshal(data, out)
+	return data, resp.Header, nil
 }
 
-// The services answer {"Message": ...}; Fastify's own errors answer {"message": ...}.
+// The services answer {"Message": ...}; Fastify's own errors answer {"message": ...}; the
+// project service answers {"success": false, "error": ...}, a text or what the Git provider said.
 func messageOf(data []byte) string {
 	var answer struct {
-		Message      string `json:"Message"`
-		LowerMessage string `json:"message"`
+		Message      string          `json:"Message"`
+		LowerMessage string          `json:"message"`
+		Error        json.RawMessage `json:"error"`
 	}
 	if json.Unmarshal(data, &answer) != nil {
 		return strings.TrimSpace(string(data))
 	}
-	return orElse(answer.Message, answer.LowerMessage)
+	if message := orElse(answer.Message, answer.LowerMessage); message != "" {
+		return message
+	}
+	var text string
+	if json.Unmarshal(answer.Error, &text) == nil {
+		return text
+	}
+	var nested struct {
+		Message      string `json:"message"`
+		UpperMessage string `json:"Message"`
+	}
+	if json.Unmarshal(answer.Error, &nested) == nil && orElse(nested.Message, nested.UpperMessage) != "" {
+		return orElse(nested.Message, nested.UpperMessage)
+	}
+	return strings.TrimSpace(string(answer.Error))
 }

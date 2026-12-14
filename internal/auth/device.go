@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,14 +14,6 @@ import (
 	"github.com/cml-x/rmia-cli/internal/config"
 )
 
-// The audience scope makes Zitadel issue an access token the platform's API accepts, and the
-// resource owner scope puts the user's organization in the ID token.
-var scopes = []string{
-	"openid", "profile", "email", "offline_access",
-	"urn:zitadel:iam:org:project:id:zitadel:aud",
-	"urn:zitadel:iam:user:resourceowner",
-}
-
 // DeviceLogin signs the user in with the device authorization flow: the CLI shows a code, the
 // user approves it in a browser.
 type DeviceLogin struct {
@@ -30,7 +23,7 @@ type DeviceLogin struct {
 
 func (d DeviceLogin) Login(ctx context.Context, profile config.Profile) (Credentials, error) {
 	if profile.ClientID == "" {
-		return Credentials{}, fmt.Errorf("no client id for %s: give --client-id", profile.Issuer)
+		return Credentials{}, errNotSetUp
 	}
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, d.HTTP)
 	endpoints, err := discover(ctx, d.HTTP, profile.Issuer)
@@ -57,10 +50,13 @@ func (d DeviceLogin) Login(ctx context.Context, profile config.Profile) (Credent
 	return credentialsFrom(profile, Credentials{}, token), nil
 }
 
+// errNotSetUp is the answer to a sign-in without the settings of the region.
+var errNotSetUp = errors.New("the region is not set up: run rmia config init")
+
 func oauth2Config(profile config.Profile, endpoint oauth2.Endpoint) *oauth2.Config {
 	// A native application has no secret: the client id goes in the body of each request.
 	endpoint.AuthStyle = oauth2.AuthStyleInParams
-	return &oauth2.Config{ClientID: profile.ClientID, Endpoint: endpoint, Scopes: scopes}
+	return &oauth2.Config{ClientID: profile.ClientID, Endpoint: endpoint, Scopes: profile.Scopes}
 }
 
 func discover(ctx context.Context, client *http.Client, issuer string) (oauth2.Endpoint, error) {

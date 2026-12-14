@@ -69,7 +69,7 @@ func TestBrowserLoginWithPKCE(t *testing.T) {
 		return nil
 	}
 	creds, err := BrowserLogin{HTTP: srv.Client(), Out: io.Discard, Open: open}.Login(context.Background(),
-		config.Profile{Issuer: srv.URL, ClientID: "cli", APIURL: "https://api.example.com"})
+		config.Profile{Issuer: srv.URL, ClientID: "cli", APIURL: "https://api.example.com", Scopes: []string{"openid", "offline_access"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestBrowserLoginRefusesAnAnswerOfAnotherRequest(t *testing.T) {
 		return nil
 	}
 	_, err := BrowserLogin{HTTP: srv.Client(), Out: io.Discard, Open: open}.Login(context.Background(),
-		config.Profile{Issuer: srv.URL, ClientID: "cli"})
+		config.Profile{Issuer: srv.URL, ClientID: "cli", Scopes: []string{"openid"}})
 	if err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("err = %v", err)
 	}

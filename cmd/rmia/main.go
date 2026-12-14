@@ -61,13 +61,17 @@ func run(ctx context.Context) error {
 		BrowserAuth: func(port int) cli.Authenticator {
 			return auth.BrowserLogin{HTTP: httpClient, Out: os.Stderr, Open: openBrowser, Port: port}
 		},
-		DeviceAuth:    auth.DeviceLogin{HTTP: httpClient, Out: os.Stderr},
-		Credentials:   store,
-		Context:       config.ContextFile{Path: filepath.Join(home, "config.json")},
+		DeviceAuth:  auth.DeviceLogin{HTTP: httpClient, Out: os.Stderr},
+		Credentials: store,
+		Context:     config.ContextFile{Path: filepath.Join(home, "config.json")},
+		Settings: func(ctx context.Context, platformURL string) (config.Settings, error) {
+			return platform.Settings(ctx, httpClient, platformURL)
+		},
 		Dialer:        remote.SSHDialer{Passphrase: askPassphrase},
 		Clusters:      func() (cli.ClusterRegistry, error) { return client(api) },
 		Addons:        func() (cli.AddonSwitch, error) { return client(api) },
 		BusinessUnits: func() (cli.BusinessUnitLister, error) { return client(issuer) },
+		API:           func() (cli.PlatformAPI, error) { return client(api) },
 	}
 	return cli.NewRootCommand(deps).ExecuteContext(ctx)
 }

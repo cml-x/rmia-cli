@@ -40,11 +40,62 @@ rmia create cluster        --name (--org | --business-unit) (--kubeconfig | --ho
 rmia add node              --server-host --host --user --ssh-key [--node-label]
 rmia enable <addon>        --cluster (--org | --business-unit)
 rmia disable <addon>       --cluster (--org | --business-unit)
+
+rmia set-env <environment>
+rmia cluster list
+rmia target list [--cluster] | create --cluster --alias | delete <target>
+rmia env list | create --alias --target [--type] | status | delete <environment>
+rmia service list | status | activate | set | apply [--wait] | recycle | delete   <service>
+rmia link list | create | set | apply [--wait] | status | file | recycle | delete   <link>
+rmia policy list | create | rules <ingress|egress> | status | apply [--wait] | recycle | delete   <policy>
+rmia log destination list | create <kind> | delete <name>
+rmia log flow list | create --destination | delete <name>
+rmia capacity list | show | enable | disable   <kind>/<name> [<capacity>]
+rmia app show | components | resources | resource | instances | instance | endpoints
+         | revisions | workflow | deployments | deployment   <kind>/<name> [...]
+rmia project list | templates | create <name> [--template] [--no-fetch] | fetch <name> | delete <name> --yes
+rmia project git-source show | set --provider
 ```
+
+The commands from `set-env` on go through environment-service (`/cloud/v1`), which does what the
+console does: same names, same payloads, same order of operations, same states. The CLI holds
+none of that logic, so that a part made from the CLI is the one the console shows, and the
+console can move to the same routes. Lists and statuses take `-o json`; the states carry the
+label and the signal of the console (green, orange, red, gray). `--business-unit` and `--env`
+replace, for one command, the business unit of `set-bu` and the environment of `set-env`.
+
+What KubeVela calls a trait is a capacity for the CLI and its API: the routes, the answers and
+the help say capacity, and only the identifier of a capacity (`cis-registry`) is the type of the
+trait it writes.
+
+`rmia app` reads the KubeVela application behind a part of an environment through
+environment-service (`/cloud/v1/environments/<env>/apps/<kind>/<name>/...`), which resolves the
+application and the component of the part, then reads what the detail pages of the console read:
+the status of the application in the environment, its components, its applied resources, the
+VelaQL views `component-pod-view`, `pod-view`, `service-endpoints-view` and
+`application-resource-detail-view`, its revisions, workflows and records. The states are ported
+from applications-manager (`application-status.ts`, `components-page.ts`, `pod-row.tsx`).
+
+`rmia project` talks to the project service (`/assets/v1`) as the Projects pages do. The files
+of a project come from `GET /assets/v1/repositories/<bu>/<repo>/archive`, a zip the Git provider
+makes, extracted without its top folder into a folder that must be absent or empty.
 
 SSH uses a key only (`--ssh-key`, or the SSH agent), with `known_hosts` checked; a host that is
 not known is refused unless `--accept-new-host` is given. Every command can be run again and keeps
 what is in place, like the scripts it replaces.
+
+### The help of each command
+
+People and agents learn the CLI from `rmia <command> --help`, so each command carries a full help,
+written in the same change as the command:
+
+- `Short`, `Long` and `Example`, each example a complete command starting with `rmia`;
+- every option described, with its default when it has one; a required option ends its description
+  with `(required)`, which `requireFlags` adds;
+- the `Long` says what is needed first (`rmia login`, `set-bu`, `set-env`), what the command reads
+  and writes, what it prints, whether running it again is safe, and which command comes next.
+
+`internal/cli/help_test.go` fails when a command lacks any of it.
 
 ### rmia login
 
@@ -61,13 +112,16 @@ by printing what `whoami` prints.
 
 | Key | Written by |
 |---|---|
-| `region`, `platformUrl`, `issuer`, `apiUrl`, `clientId` | `rmia config init`, which the install script runs, with `--region` or for the default region |
+| `region`, `platformUrl`, `issuer`, `apiUrl`, `clientId`, `scopes` | `rmia config init`, which the install script runs, with `--region` or for the default region |
 | `org` | `rmia login` |
 | `businessUnit` | `rmia set-bu <id or name>`, after checking it is one of the user's organization |
 
 A region `eu` is `https://eu.platform.rmia.io`, signed in at `eu.auth.rmia.io`, with its API at
-`eu.api.rmia.io`; without region, `platform.rmia.io`. The client id of each region is in
-`internal/config/context.go`. The file holds no secret.
+`eu.api.rmia.io`; without region, `platform.rmia.io`. `config init` takes only the region: it
+asks the platform of that region, at `<platform>/api/cli`, for the sign-in service, the client id
+of the CLI, its scopes and the API address. The route is public, since a native application has
+no secret; its client id is `RMIA_CLI_CLIENT_ID` on the deployment of the platform app. The file
+holds no secret.
 
 `create cluster`, `enable` and `disable` act in the business unit of the file. `--business-unit`
 or `--org` replace it for one command. Signing in to another organization drops the business unit,

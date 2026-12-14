@@ -21,18 +21,16 @@ type Named struct {
 // signed-in user and the business unit chosen with rmia set-bu. It holds no secret; the tokens
 // are in credentials.json.
 type Context struct {
-	Region       string `json:"region,omitempty"`
-	PlatformURL  string `json:"platformUrl"`
-	Issuer       string `json:"issuer"`
-	APIURL       string `json:"apiUrl"`
-	ClientID     string `json:"clientId"`
-	Org          *Named `json:"org,omitempty"`
-	BusinessUnit *Named `json:"businessUnit,omitempty"`
-}
-
-// The client id of the CLI in the Zitadel of each region. The default region has the empty name.
-var Regions = map[string]string{
-	"": "402182236742353178",
+	Region       string   `json:"region,omitempty"`
+	PlatformURL  string   `json:"platformUrl"`
+	Issuer       string   `json:"issuer"`
+	APIURL       string   `json:"apiUrl"`
+	ClientID     string   `json:"clientId"`
+	Scopes       []string `json:"scopes,omitempty"`
+	Org          *Named   `json:"org,omitempty"`
+	BusinessUnit *Named   `json:"businessUnit,omitempty"`
+	// Environment is the one of rmia set-env: its name (ID), which the API takes, and its alias.
+	Environment *Named `json:"environment,omitempty"`
 }
 
 const domain = "rmia.io"
@@ -40,10 +38,18 @@ const domain = "rmia.io"
 // CallbackPort is the loopback port registered with the redirections of the CLI in Zitadel.
 const CallbackPort = 53682
 
-// ForRegion is the context of a region: https://<region>.platform.rmia.io, its sign-in service at
-// <region>.auth and its API at <region>.api. Without region, platform.rmia.io. A region whose
-// client id is not known needs one.
-func ForRegion(region, clientID string) (Context, error) {
+// Settings are what the platform of a region gives the CLI at <platform>/api/cli: where to sign
+// in, as which client, with which scopes, and where its API is.
+type Settings struct {
+	Issuer   string   `json:"issuer"`
+	ClientID string   `json:"clientId"`
+	APIURL   string   `json:"apiUrl"`
+	Scopes   []string `json:"scopes"`
+}
+
+// ForRegion is the platform of a region, https://<region>.platform.rmia.io, or platform.rmia.io
+// without region. The rest of the context comes from that platform (With).
+func ForRegion(region string) (Context, error) {
 	region = strings.ToLower(strings.TrimSpace(region))
 	prefix := ""
 	if region != "" {
@@ -52,22 +58,23 @@ func ForRegion(region, clientID string) (Context, error) {
 		}
 		prefix = region + "."
 	}
-	id := FirstOf(clientID, Regions[region])
-	if id == "" {
-		return Context{}, fmt.Errorf("the client id of the region %s is not known: give --client-id", region)
-	}
-	return Context{
-		Region:      region,
-		PlatformURL: "https://" + prefix + "platform." + domain,
-		Issuer:      "https://" + prefix + "auth." + domain,
-		APIURL:      "https://" + prefix + "api." + domain,
-		ClientID:    id,
-	}, nil
+	return Context{Region: region, PlatformURL: "https://" + prefix + "platform." + domain}, nil
+}
+
+// With is the context completed with the settings its platform gave.
+func (c Context) With(s Settings) Context {
+	c.Issuer, c.ClientID, c.APIURL, c.Scopes = s.Issuer, s.ClientID, s.APIURL, s.Scopes
+	return c
+}
+
+// Complete tells whether the context has what signing in needs.
+func (c Context) Complete() bool {
+	return c.Issuer != "" && c.ClientID != "" && c.APIURL != "" && len(c.Scopes) > 0
 }
 
 // Profile is the part of the context that login needs.
 func (c Context) Profile() Profile {
-	return Profile{Issuer: c.Issuer, ClientID: c.ClientID, APIURL: c.APIURL}
+	return Profile{Issuer: c.Issuer, ClientID: c.ClientID, APIURL: c.APIURL, Scopes: c.Scopes}
 }
 
 // ContextFile keeps the context in one JSON file.
@@ -79,7 +86,7 @@ type ContextFile struct {
 func (f ContextFile) Load() (Context, error) {
 	data, err := os.ReadFile(f.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return ForRegion("", "")
+		return ForRegion("")
 	}
 	if err != nil {
 		return Context{}, err

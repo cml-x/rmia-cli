@@ -35,7 +35,7 @@ const callbackPath = "/cli/callback"
 
 func (b BrowserLogin) Login(ctx context.Context, profile config.Profile) (Credentials, error) {
 	if profile.ClientID == "" {
-		return Credentials{}, fmt.Errorf("no client id for %s: give --client-id", profile.Issuer)
+		return Credentials{}, errNotSetUp
 	}
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, b.HTTP)
 	endpoints, err := discover(ctx, b.HTTP, profile.Issuer)
