@@ -68,6 +68,7 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 	if cfg.HTTP == nil {
 		cfg.HTTP = &http.Client{Timeout: 60 * time.Second}
 	}
+	cfg.HTTP = carrying(cfg.HTTP)
 	read, cancel := context.WithTimeout(ctx, settingsReads)
 	defer cancel()
 	settings, err := platform.Settings(read, cfg.HTTP, cfg.PlatformURL)
@@ -120,7 +121,7 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 	mux.HandleFunc(healthPath, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
 	})
-	return mux, nil
+	return observed(mux), nil
 }
 
 type handler struct {
@@ -167,6 +168,12 @@ func (h *handler) serverFor(r *http.Request) *mcp.Server {
 	if err != nil {
 		return nil
 	}
+	organization := ""
+	if session.context.Org != nil {
+		organization = session.context.Org.ID
+	}
+	subject, _ := claims["sub"].(string)
+	server.AddReceivingMiddleware(toolsObserved(r.Context(), subject, organization))
 	return server
 }
 

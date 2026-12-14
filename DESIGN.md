@@ -148,8 +148,9 @@ start when their number differs from the usage line, and the tests of `mcp_test.
 family has its description written in the list, since the help of each kind names its own.
 
 The same list backs a server over HTTP, for the agents that cannot start a local command. The
-package `hosted`, the only one outside `internal`, gives its handler; the app that deploys it is
-`console-ui/apps/mcp`, which only reads where to listen and which platform to serve.
+package `hosted`, the only one outside `internal`, gives its handler; the service that deploys it is
+`backend-dev/mcp-service`, which reads where to listen and which platform to serve, and starts the
+export of the telemetry.
 
 | Choice | Reason |
 |---|---|
@@ -178,6 +179,8 @@ exchanges at `/mcp/token` a code of the server for the tokens of the sign-in ser
 | Pages after the sign-in pages: same card, same theme cookie, English or French after the browser | A person passes from one to the other in the same sign-in |
 | An application of the machine is named as such, a site by its host | A localhost address tells a person nothing; the host of a site is what lets them refuse a request they did not start |
 | A return address is https, this machine over http, or a scheme of an application | What a hosted application, a local one and a desktop one use; `javascript:` and the like are refused |
+| Telemetry through the OpenTelemetry API, the exporters left to the service (`hosted/telemetry.go`) | The package reports one span and one line of log per request and per tool called, and carries the trace on to the API; the service installs the providers, so the CLI links no exporter. With no provider nothing is recorded |
+| A span named after its route, the query of the address taken off, a tool by its name and how it ended | One route is one name. A sign-in returns its code in the query; what a tool is given or answers belongs to the user. Neither is reported, nor a token |
 
 ### rmia login
 
