@@ -83,7 +83,7 @@ Call whoami first: it gives the business unit and the environment the other tool
 // session of its caller and no context is kept between two calls.
 const Hosted = `These tools are commands of the rmia CLI of RMIA Platform: service_status is rmia service status. They act with the rights of the signed-in user, and what they create is what the console shows.
 
-Nothing is kept between two calls: give business_unit, the id of the business unit, on every call, and env, the name or the alias of the environment, on every call that acts in an environment. Ask the user for the business unit when they did not name it; env_list gives the environments of a business unit. whoami gives the user and the organization.
+Nothing is kept between two calls: give business_unit, the id of the business unit, on every call, and env, the name or the alias of the environment, on every call that acts in an environment. bu_list gives the business units of the organization: ask the user which one when they did not name it and there are several, and before bu_create makes a new one. env_list gives the environments of a business unit. whoami gives the user and the organization.
 ` + common
 
 const common = `
