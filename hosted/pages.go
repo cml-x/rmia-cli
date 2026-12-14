@@ -10,56 +10,66 @@ import (
 // The pages a person sees follow the sign-in pages of the platform: a white card on gray, the
 // brand on the left, what is asked on the right.
 var page = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="{{.Lang}}">
+<html lang="{{.Lang}}"{{if .Theme}} class="{{.Theme}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
 <style>
+:root { --ground: #e0e0e0; --card: #ffffff; --ink: #161616; --soft: #525252; --faint: #6f6f6f; --field: #f4f4f4; --edge: #8d8d8d; --hover: #e8e8e8; --blue: #0f62fe; --mark: #0f62fe; --focus: #0f62fe; }
+:root.dark { --ground: #161616; --card: #262626; --ink: #f4f4f4; --soft: #c6c6c6; --faint: #a8a8a8; --field: #393939; --edge: #6f6f6f; --hover: #393939; --mark: #78a9ff; --focus: #ffffff; }
+@media (prefers-color-scheme: dark) { :root:not(.light) { --ground: #161616; --card: #262626; --ink: #f4f4f4; --soft: #c6c6c6; --faint: #a8a8a8; --field: #393939; --edge: #6f6f6f; --hover: #393939; --mark: #78a9ff; --focus: #ffffff; } }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1rem; font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; background: #e0e0e0; color: #161616; }
-.card { width: 100%; max-width: 948px; background: #ffffff; display: flex; flex-wrap: wrap; align-items: center; padding: 3rem; gap: 3rem; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1rem; font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; background: var(--ground); color: var(--ink); }
+.card { width: 100%; max-width: 948px; background: var(--card); display: flex; flex-wrap: wrap; align-items: center; padding: 3rem; gap: 3rem; }
 .brand { flex: 1 1 min(18rem, 100%); min-width: 0; }
-.brand svg { display: block; width: 144px; height: auto; margin: 0 0 2rem; }
+.brand svg { display: block; width: 144px; height: auto; margin: 0 0 2rem; fill: none; stroke: var(--ink); stroke-width: 2; }
+.brand svg .tile { fill: var(--card); }
+.brand svg .ink { fill: var(--ink); stroke: none; }
+.brand svg .node { fill: var(--mark); stroke: none; }
 .brand h2 { font-size: 1.5rem; line-height: 1.25; font-weight: 600; margin: 0 0 1rem; max-width: 16rem; }
-.brand p { color: #525252; line-height: 1.6; margin: 0; max-width: 19rem; }
+.brand p { color: var(--soft); line-height: 1.6; margin: 0; max-width: 19rem; }
 .ask { flex: 1 1 min(22rem, 100%); min-width: 0; }
 .ask h1 { font-size: 1.5rem; line-height: 1.25; font-weight: 400; margin: 0 0 1rem; overflow-wrap: anywhere; }
-.ask p { color: #525252; line-height: 1.6; margin: 0 0 1rem; }
-.ask p.from { color: #161616; border-left: 2px solid #0f62fe; padding-left: .75rem; overflow-wrap: anywhere; }
-.address { font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace; background: #f4f4f4; padding: .75rem 1rem; margin: 0 0 1rem; overflow-wrap: anywhere; color: #161616; }
+.ask p { color: var(--soft); line-height: 1.6; margin: 0 0 1rem; }
+.ask p.from { color: var(--ink); border-left: 2px solid var(--mark); padding-left: .75rem; overflow-wrap: anywhere; }
+.address { font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace; background: var(--field); padding: .75rem 1rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
 form { display: flex; justify-content: space-between; gap: 1rem; margin: 1.5rem 0 0; }
 button, a.button { font: inherit; font-size: 1rem; font-weight: 600; padding: .625rem 1rem; cursor: pointer; text-decoration: none; }
-button.primary, a.button { color: #ffffff; background: #0f62fe; border: 1px solid #0f62fe; }
+button.primary, a.button { color: #ffffff; background: var(--blue); border: 1px solid var(--blue); }
 button.primary:hover, a.button:hover { background: #0353e9; }
-button.secondary { color: #161616; background: #ffffff; border: 1px solid #8d8d8d; }
-button.secondary:hover { background: #e8e8e8; }
-button:focus-visible, a:focus-visible { outline: 2px solid #0f62fe; outline-offset: 2px; }
-footer { color: #6f6f6f; font-size: .75rem; margin: 2rem 0 0; }
+button.secondary { color: var(--ink); background: var(--card); border: 1px solid var(--edge); }
+button.secondary:hover { background: var(--hover); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+footer { width: 100%; max-width: 948px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.25rem; padding: .75rem 0; color: var(--faint); font-size: .75rem; }
+footer nav { display: flex; gap: 1.25rem; }
+footer a { color: var(--faint); text-decoration: none; }
+footer a:hover { color: var(--ink); }
 @media (max-width: 640px) { .card { padding: 1.5rem; gap: 1.5rem; } }
 </style>
 </head>
 <body>
 <main class="card">
 <div class="brand">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 250" aria-hidden="true" fill="none" stroke="#161616" stroke-width="2">
-<path fill="#ffffff" stroke-linejoin="round" d="M110 120a34 34 0 0 1 6-67a46 46 0 0 1 88-8a38 38 0 0 1 8 75z"/>
-<polygon fill="#161616" stroke="none" points="134,70 138,70 144,84 138,98 134,98 140,84"/>
-<polygon fill="#161616" stroke="none" points="186,70 182,70 176,84 182,98 186,98 180,84"/>
-<rect fill="#0f62fe" stroke="none" x="153" y="77" width="14" height="14"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 250" aria-hidden="true">
+<path class="tile" stroke-linejoin="round" d="M110 120a34 34 0 0 1 6-67a46 46 0 0 1 88-8a38 38 0 0 1 8 75z"/>
+<polygon class="ink" points="134,70 138,70 144,84 138,98 134,98 140,84"/>
+<polygon class="ink" points="186,70 182,70 176,84 182,98 186,98 180,84"/>
+<rect class="node" x="153" y="77" width="14" height="14"/>
 <path d="M160 120V178M160 148H60V178M160 148H260V178"/>
-<rect fill="#0f62fe" stroke="none" x="156" y="144" width="8" height="8"/>
-<rect fill="#0f62fe" stroke="none" x="56" y="160" width="8" height="8"/>
-<rect fill="#0f62fe" stroke="none" x="256" y="160" width="8" height="8"/>
-<rect fill="#ffffff" x="30" y="178" width="60" height="48"/>
+<rect class="node" x="156" y="144" width="8" height="8"/>
+<rect class="node" x="56" y="160" width="8" height="8"/>
+<rect class="node" x="256" y="160" width="8" height="8"/>
+<rect class="tile" x="30" y="178" width="60" height="48"/>
 <ellipse cx="60" cy="192" rx="12" ry="4"/>
 <path d="M48 192v20c0 2.2 5.4 4 12 4s12-1.8 12-4v-20M48 202c0 2.2 5.4 4 12 4s12-1.8 12-4"/>
-<rect fill="#ffffff" x="130" y="178" width="60" height="48"/>
+<rect class="tile" x="130" y="178" width="60" height="48"/>
 <rect x="145" y="190" width="30" height="24"/>
 <path d="M145 197h30"/>
-<rect fill="#0f62fe" stroke="none" x="150" y="202" width="8" height="6"/>
-<rect fill="#ffffff" x="230" y="178" width="60" height="48"/>
+<rect class="node" x="150" y="202" width="8" height="6"/>
+<rect class="tile" x="230" y="178" width="60" height="48"/>
 <path stroke-linejoin="round" d="M254 190h-3a3 3 0 0 0-3 3v6l-3 3l3 3v6a3 3 0 0 0 3 3h3M266 190h3a3 3 0 0 1 3 3v6l3 3l-3 3v6a3 3 0 0 1-3 3h-3"/>
 </svg>
 <h2>{{.Brand}}</h2>
@@ -79,7 +89,10 @@ footer { color: #6f6f6f; font-size: .75rem; margin: 2rem 0 0; }
 {{end}}{{if .Link}}<p><a class="button" href="{{.Link}}">{{.LinkText}}</a></p>
 {{end}}</div>
 </main>
-<footer>&copy; Camel eXchange LLC.</footer>
+<footer>
+<span>&copy; Camel eXchange LLC.</span>
+<nav><a href="{{.TermsURL}}">{{.Terms}}</a><a href="{{.PrivacyURL}}">{{.Privacy}}</a></nav>
+</footer>
 </body>
 </html>`))
 
@@ -91,6 +104,10 @@ type pageOf struct {
 	Action, Request               string
 	Cancel, Continue              string
 	Link, LinkText                string
+	// Theme is the class of the page: dark, light, or none to follow the system.
+	Theme                string
+	Terms, Privacy       string
+	TermsURL, PrivacyURL string
 }
 
 // words are the texts of the pages in one language, each written for that language.
@@ -102,6 +119,7 @@ type words struct {
 	cancel, proceed                    string
 	home, homeText, homeAfter, console string
 	stopped                            string
+	terms, privacy                     string
 	errors                             map[string]string
 }
 
@@ -123,6 +141,8 @@ var english = words{
 	homeAfter:      "The application then sends you here to sign in.",
 	console:        "Open the console",
 	stopped:        "The connection could not be made",
+	terms:          "Terms of Service",
+	privacy:        "Privacy Policy",
 }
 
 var french = words{
@@ -143,6 +163,8 @@ var french = words{
 	homeAfter:      "L'application vous envoie ensuite ici pour vous connecter.",
 	console:        "Ouvrir la console",
 	stopped:        "La connexion n'a pas pu se faire",
+	terms:          "Conditions d'utilisation",
+	privacy:        "Confidentialité",
 	errors: map[string]string{
 		errNotRegistered:  "Cette application n'est pas enregistrée auprès de ce serveur. Relancez la connexion depuis l'application.",
 		errReturnAddress:  "L'adresse de retour n'est pas l'une de celles que l'application a enregistrées.",
@@ -179,8 +201,27 @@ func wordsFor(r *http.Request) words {
 	return english
 }
 
-func (t words) shell(title string) pageOf {
-	return pageOf{Lang: t.lang, Title: title + " | RMIA Platform", Brand: t.brand, BrandText: t.brandText, Heading: title}
+// The theme cookie the sign-in pages and the console share, and the legal pages they link to.
+const (
+	themeCookie = "CAMELX_THEME"
+	termsURL    = "https://legal.rmia.io/terms-of-service"
+	privacyURL  = "https://legal.rmia.io/privacy-policy"
+)
+
+// themeOf gives the theme the user chose on the sign-in pages or in the console; without a
+// choice the page follows the system.
+func themeOf(r *http.Request) string {
+	if cookie, err := r.Cookie(themeCookie); err == nil && (cookie.Value == "dark" || cookie.Value == "light") {
+		return cookie.Value
+	}
+	return ""
+}
+
+func (t words) shell(r *http.Request, title string) pageOf {
+	return pageOf{
+		Lang: t.lang, Title: title + " | RMIA Platform", Brand: t.brand, BrandText: t.brandText, Heading: title,
+		Theme: themeOf(r), Terms: t.terms, Privacy: t.privacy, TermsURL: termsURL, PrivacyURL: privacyURL,
+	}
 }
 
 // origin says where a request comes from, in words a person reads: an application of their
@@ -208,7 +249,7 @@ func show(w http.ResponseWriter, status int, p pageOf, formTo string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", policy)
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Vary", "Accept-Language")
+	w.Header().Set("Vary", "Accept-Language, Cookie")
 	w.WriteHeader(status)
 	_ = page.Execute(w, p)
 }
@@ -216,7 +257,7 @@ func show(w http.ResponseWriter, status int, p pageOf, formTo string) {
 // stop shows a person why a sign-in does not go on.
 func stop(w http.ResponseWriter, r *http.Request, status int, message string) {
 	t := wordsFor(r)
-	p := t.shell(t.stopped)
+	p := t.shell(r, t.stopped)
 	if translated, ok := t.errors[message]; ok {
 		message = translated
 	}
@@ -227,7 +268,7 @@ func stop(w http.ResponseWriter, r *http.Request, status int, message string) {
 func home(endpoint, platform string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		t := wordsFor(r)
-		p := t.shell(t.home)
+		p := t.shell(r, t.home)
 		p.Text = []string{t.homeText}
 		p.Address, p.After = endpoint, t.homeAfter
 		p.Link, p.LinkText = platform, t.console

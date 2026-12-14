@@ -44,10 +44,15 @@ type Config struct {
 }
 
 const (
-	// Path is where the MCP endpoint is served.
-	Path          = "/mcp"
-	metadataPath  = "/.well-known/oauth-protected-resource"
-	healthPath    = "/healthz"
+	// Path is where the MCP endpoint is served. Every other address of the server is under it,
+	// so that the server shares a host with other applications, which route Path to it.
+	Path = "/mcp"
+	// The metadata are found from the root of the host, with the path of what they describe
+	// after them (RFC 9728, RFC 8414), and under Path for an application that looks there.
+	wellKnown     = "/.well-known/"
+	metadataName  = "oauth-protected-resource"
+	metadataPath  = wellKnown + metadataName + Path
+	healthPath    = Path + "/healthz"
 	verifiedFor   = time.Minute
 	settingsReads = 30 * time.Second
 )
@@ -80,7 +85,7 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		authorizationServer = public
+		authorizationServer = public + Path
 		(&broker{public: public, clientID: cfg.ClientID, scopes: settings.Scopes, signIn: service, seals: seals}).routes(mux)
 	}
 
@@ -97,10 +102,19 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		AllowMissingExpiration: true,
 	})
 
+	welcome := home(public+Path, strings.TrimRight(cfg.PlatformURL, "/"))
+	served := signedIn(endpoint)
 	mux.Handle(metadataPath, metadata)
-	mux.Handle(metadataPath+Path, metadata)
-	mux.Handle(Path, signedIn(endpoint))
-	mux.HandleFunc("GET /{$}", home(public+Path, strings.TrimRight(cfg.PlatformURL, "/")))
+	mux.Handle(Path+wellKnown+metadataName, metadata)
+	// A person who opens the address of the endpoint in a browser reads what it is for.
+	mux.HandleFunc(Path, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.Header.Get("Authorization") == "" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			welcome(w, r)
+			return
+		}
+		served.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("GET /{$}", welcome)
 	mux.HandleFunc(healthPath, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
 	})

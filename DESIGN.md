@@ -157,15 +157,15 @@ package `hosted`, the only one outside `internal`, gives its handler; the app th
 | No business unit and no environment kept | The server has no session; the agent gives `business_unit` and `env` on each call, and the instructions of the server say so |
 | The token is checked by asking the sign-in service who it belongs to | Works with a token that is not a JWT; the answer is kept one minute, and gives `whoami` the user and the organization |
 | The token goes to the API as it is | The API applies the rights of the user, as for the console; the server holds no credential of its own |
-| 401 with the address of `/.well-known/oauth-protected-resource` | It is how an MCP client learns where to sign in (RFC 9728) |
+| 401 with the address of `/.well-known/oauth-protected-resource/mcp` | It is how an MCP client learns where to sign in (RFC 9728) |
 | The settings come from `<platform>/api/cli` | The same source as the CLI: sign-in service, API and scopes, per region |
 
-The sign-in service knows one client for this server, with one return address, `<server>/callback`,
+The sign-in service knows one client for this server, with one return address, `<server>/mcp/callback`,
 and it registers no application on demand. Each application of an agent has its own return
 address, so the server stands between the two (`hosted/oauth.go`): an application registers at
-`/register` and sends the user to `/authorize`; the server signs the user in to the sign-in
-service as its one client, gets the code at `/callback`, and the application exchanges at
-`/token` a code of the server for the tokens of the sign-in service.
+`/mcp/register` and sends the user to `/mcp/authorize`; the server signs the user in to the
+sign-in service as its one client, gets the code at `/mcp/callback`, and the application
+exchanges at `/mcp/token` a code of the server for the tokens of the sign-in service.
 
 | Choice | Reason |
 |---|---|
@@ -174,6 +174,9 @@ service as its one client, gets the code at `/callback`, and the application exc
 | The page is confirmed only from the browser that opened it | A value in a cookie and in the sealed request must match; another site cannot make the user confirm |
 | PKCE on both sides | The application proves at `/token` that it started the sign-in; the server does the same with the sign-in service |
 | The tokens are those of the sign-in service | The server issues none and holds none: the API checks them as it checks those of the console |
+| Every address under `/mcp`, the metadata at `/.well-known/<name>/mcp` | The server shares the host of the console, which routes these paths to it; the standards look for the metadata at the root of the host, followed by the path of what they describe |
+| Pages after the sign-in pages: same card, same theme cookie, English or French after the browser | A person passes from one to the other in the same sign-in |
+| An application of the machine is named as such, a site by its host | A localhost address tells a person nothing; the host of a site is what lets them refuse a request they did not start |
 | A return address is https, this machine over http, or a scheme of an application | What a hosted application, a local one and a desktop one use; `javascript:` and the like are refused |
 
 ### rmia login

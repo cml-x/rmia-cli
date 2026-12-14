@@ -19,11 +19,12 @@ import (
 // user in here, and the server signs the user in to the sign-in service as its one client, then
 // hands the application the tokens it got. The tokens are those of the sign-in service.
 const (
-	authorizationServerPath = "/.well-known/oauth-authorization-server"
-	registerPath            = "/register"
-	authorizePath           = "/authorize"
-	callbackPath            = "/callback"
-	tokenPath               = "/token"
+	authorizationServerName = "oauth-authorization-server"
+	authorizationServerPath = wellKnown + authorizationServerName + Path
+	registerPath            = Path + "/register"
+	authorizePath           = Path + "/authorize"
+	callbackPath            = Path + "/callback"
+	tokenPath               = Path + "/token"
 
 	askFor      = 10 * time.Minute
 	signInFor   = 10 * time.Minute
@@ -78,6 +79,7 @@ type broker struct {
 
 func (b *broker) routes(mux *http.ServeMux) {
 	mux.HandleFunc(authorizationServerPath, open(b.metadata))
+	mux.HandleFunc(Path+wellKnown+authorizationServerName, open(b.metadata))
 	mux.HandleFunc(registerPath, open(b.register))
 	mux.HandleFunc(tokenPath, open(b.token))
 	mux.HandleFunc(authorizePath, b.authorize)
@@ -111,7 +113,7 @@ func oauthError(w http.ResponseWriter, status int, code, description string) {
 
 func (b *broker) metadata(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"issuer":                                b.public,
+		"issuer":                                b.public + Path,
 		"authorization_endpoint":                b.public + authorizePath,
 		"token_endpoint":                        b.public + tokenPath,
 		"registration_endpoint":                 b.public + registerPath,
@@ -266,10 +268,10 @@ func (b *broker) showAsk(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, Secure: strings.HasPrefix(b.public, "https://"), SameSite: http.SameSiteLaxMode,
 	})
 	t := wordsFor(r)
-	p := t.shell(t.connectUnnamed)
+	p := t.shell(r, t.connectUnnamed)
 	p.Text = []string{t.rightsUnnamed}
 	if name := strings.TrimSpace(app.Name); name != "" {
-		p = t.shell(strings.Replace(t.connect, "%s", name, 1))
+		p = t.shell(r, strings.Replace(t.connect, "%s", name, 1))
 		p.Text = []string{strings.Replace(t.rights, "%s", name, 1)}
 	}
 	p.From = t.origin(redirect)

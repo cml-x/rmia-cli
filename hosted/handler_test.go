@@ -275,7 +275,7 @@ func TestAnApplicationSignsTheUserInThroughTheServer(t *testing.T) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&metadata)
 	resp.Body.Close()
-	if len(metadata.Servers) != 1 || metadata.Servers[0] != server.URL {
+	if len(metadata.Servers) != 1 || metadata.Servers[0] != server.URL+Path {
 		t.Fatalf("the applications are sent to %v to sign in", metadata.Servers)
 	}
 
@@ -474,5 +474,77 @@ func TestAnApplicationOfTheMachineIsNamedWithoutItsAddress(t *testing.T) {
 	back, _ := url.Parse(resp.Header.Get("Location"))
 	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(back.String(), local) || back.Query().Get("error") != "access_denied" || back.Query().Get("state") != "agent-state" {
 		t.Fatalf("%d, sent to %s", resp.StatusCode, back)
+	}
+}
+
+func TestThePagesTakeTheThemeChosenOnTheSignInPages(t *testing.T) {
+	server := hostedOn(t, newPlatform(t))
+	for theme, class := range map[string]string{"dark": `class="dark"`, "light": `class="light"`, "system": "", "<script>": ""} {
+		request, _ := http.NewRequest(http.MethodGet, server.URL+"/", nil)
+		request.AddCookie(&http.Cookie{Name: themeCookie, Value: url.QueryEscape(theme)})
+		resp, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		opening := string(page[:strings.Index(string(page), "<head>")])
+		if class == "" && strings.Contains(opening, "class=") || class != "" && !strings.Contains(opening, class) {
+			t.Errorf("with the theme %q the page opens with %s", theme, opening)
+		}
+		if !strings.Contains(string(page), termsURL) || !strings.Contains(string(page), privacyURL) {
+			t.Error("the page does not link to the legal pages")
+		}
+	}
+}
+
+func TestEveryAddressOfTheServerIsUnderItsPath(t *testing.T) {
+	p := newPlatform(t)
+	server := brokered(t, p)
+	for _, address := range []string{metadataPath, Path + wellKnown + metadataName, authorizationServerPath, Path + wellKnown + authorizationServerName, healthPath} {
+		resp, err := http.Get(server.URL + address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(address, Path) {
+			t.Errorf("%s answered %d", address, resp.StatusCode)
+		}
+	}
+	var metadata map[string]any
+	resp, err := http.Get(server.URL + authorizationServerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&metadata)
+	resp.Body.Close()
+	if metadata["issuer"] != server.URL+Path {
+		t.Errorf("the issuer is %v", metadata["issuer"])
+	}
+	for _, name := range []string{"authorization_endpoint", "token_endpoint", "registration_endpoint"} {
+		if address, _ := metadata[name].(string); !strings.HasPrefix(address, server.URL+Path+"/") {
+			t.Errorf("%s is %v", name, metadata[name])
+		}
+	}
+
+	// In a browser, the address of the endpoint says what it is for; an application gets its 401.
+	request, _ := http.NewRequest(http.MethodGet, server.URL+Path, nil)
+	request.Header.Set("Accept", "text/html,application/xhtml+xml")
+	resp, err = http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), server.URL+Path) {
+		t.Errorf("a browser got %d", resp.StatusCode)
+	}
+	resp, err = http.Get(server.URL + Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("an application without a token got %d", resp.StatusCode)
 	}
 }
