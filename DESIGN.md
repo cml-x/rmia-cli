@@ -190,6 +190,15 @@ The tokens go in `~/.rmia/credentials.json` (mode 600) and are renewed on their 
 organization of the user, read from the ID token, goes in `~/.rmia/config.json`, and `login` ends
 by printing what `whoami` prints.
 
+### What the services see of the CLI
+
+The CLI exports no telemetry: it runs for seconds on the machines of the clients, and the services
+it calls are the ones measured. Every request it sends carries the User-Agent
+`rmia/<version> (<os>/<arch>)`, by which its calls and the versions in use are found in the traces
+of the platform, and a W3C `traceparent`, sampled, with one trace for the run of a command and one
+span per call. A process that serves several requests starts a trace for each with
+`platform.WithTrace`.
+
 ### The context, ~/.rmia/config.json
 
 | Key | Written by |
