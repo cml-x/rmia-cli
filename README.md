@@ -68,7 +68,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 62 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 64 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json
@@ -83,8 +83,8 @@ that the application can ask first.
 
 Every tool acts through the API of the platform and nothing else. Signing in, the context of the
 machine, the commands over SSH (`install`, `create cluster`, `add node`) and those that work on
-the files of a project on the machine (`project create`, `init`, `fetch`, `push`) stay in the
-terminal. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
+the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
+`project_create` makes the project without writing its files. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
 pass through an agent.
 
 ## Code
@@ -110,4 +110,14 @@ go vet ./... && go test ./...
 go build -o rmia ./cmd/rmia
 ```
 
-A tag `v*` publishes the builds for Linux, macOS and Windows (amd64, arm64) with GoReleaser.
+The code is kept on GitHub (`origin`) and on GitLab (`camelx`,
+`gitlab.camelx.io:intergrations/cmlx/rmia-cli`); push to both. The pipeline of GitLab
+(`.gitlab-ci.yml`) checks and tests each push. On a tag `v*` it builds Linux, macOS and Windows
+(amd64, arm64) with GoReleaser and publishes the archives, `checksums.txt` and `install.sh` as a
+release of GitHub, where the install command downloads them. It needs the variable
+`GITHUB_RELEASE_TOKEN` in the GitLab project: a token of `cml-x/rmia-cli` with Contents in
+read and write.
+
+```sh
+git tag v0.3.0 && git push camelx v0.3.0
+```

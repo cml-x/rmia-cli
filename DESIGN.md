@@ -134,7 +134,8 @@ its message, so that the agent can correct its call.
 | `--routes` takes files as a name and a content | Written to a temporary folder for the time of the call, under the name given, which sets the language of the route |
 | `secret reveal`, `create` and `set` left out | The values of a configuration do not pass through an agent; it reads templates, lists, distributes and deletes |
 | `login`, `set-bu`, `set-env`, `install`, `create cluster`, `add node` left out | They open a browser, change the defaults of the machine or reach a server over SSH. A tool acts through the API of the platform and nothing else, which the hosted server needs: it has no machine of the user and no key to a server |
-| `project create`, `init`, `fetch`, `push` left out | They read or write the files of a project on the machine |
+| `project init`, `fetch`, `push` left out | They read or write the files of a project on the machine |
+| `project_create` always with `--no-fetch`, without `--dir`, under a description of its own (`Entry.Always`, `Entry.Description`) | The project is made on the platform; its files are written nowhere, and the help of the command would promise a folder |
 | `env_create` without `--use` (`Entry.Without`) | The option changes the environment of the machine; the hosted server keeps no context and would refuse it once the environment is made |
 | `--file` and `--set` become one `settings` object | An agent without a shell has no file to give; the object goes through a temporary file |
 | No `output` property | The answer is always the JSON of the platform |
@@ -347,7 +348,10 @@ their IP, which `node-external-ip` requires.
 
 ## Release
 
-GoReleaser builds the binaries for Linux, macOS and Windows (amd64, arm64) at each tag and
-publishes them as GitHub releases with a checksums file. An install script,
+The pipeline of GitLab builds a release from a tag `v*`: GoReleaser makes the binaries for
+Linux, macOS and Windows (amd64, arm64) and publishes them as a GitHub release with a checksums
+file and `install.sh`. The job first pushes the tag to GitHub with its commit, and the release
+names that commit, so that what is downloaded is what the pipeline tested. GitHub keeps the
+downloads and the module path; GitLab runs the builds. An install script,
 `curl -sfL https://github.com/cml-x/rmia-cli/releases/latest/download/install.sh | sh`, picks the
 binary of the machine, checks its sum and places it in `/usr/local/bin`.

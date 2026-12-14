@@ -1,5 +1,8 @@
 version: 2
 
+# Built by the pipeline of GitLab, published on GitHub, where install.sh downloads from.
+force_token: github
+
 builds:
   - main: ./cmd/rmia
     binary: rmia
@@ -20,5 +23,9 @@ checksum:
   name_template: checksums.txt
 
 release:
+  github:
+    owner: cml-x
+    name: rmia-cli
+  target_commitish: "{{ .FullCommit }}"
   extra_files:
     - glob: ./install.sh

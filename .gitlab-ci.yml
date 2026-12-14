@@ -1,0 +1,70 @@
+# Pipeline of rmia.
+#
+#   check     gofmt, go vet, syntax of install.sh
+#   test      go test
+#   release   on a tag v*: the builds, their checksums and install.sh published as a GitHub
+#             release of cml-x/rmia-cli, where install.sh downloads them
+#
+# The release job pushes the tag to GitHub first, with its commit, so that the release is made
+# on the same commit as the pipeline.
+#
+# Variable of the project, masked and protected: GITHUB_RELEASE_TOKEN, a token of cml-x/rmia-cli
+# allowed to push and to write releases (fine-grained: Contents read and write).
+
+variables:
+  GO_IMAGE: "golang:1.26.0-bookworm"
+  GORELEASER_IMAGE: "goreleaser/goreleaser:v2.20.6"
+  GITHUB_REPO: "github.com/cml-x/rmia-cli"
+  GOFLAGS: "-buildvcs=false"
+
+stages:
+  - check
+  - test
+  - release
+
+default:
+  interruptible: true
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+
+.go-job:
+  image: ${GO_IMAGE}
+  variables:
+    GOPATH: "${CI_PROJECT_DIR}/.go"
+  cache:
+    key:
+      files:
+        - go.sum
+    paths:
+      - .go/pkg/mod
+
+check:
+  extends: .go-job
+  stage: check
+  script:
+    - test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+    - go vet ./...
+    - sh -n install.sh
+
+test:
+  extends: .go-job
+  stage: test
+  script:
+    - go test -race ./...
+
+release:
+  stage: release
+  image:
+    name: ${GORELEASER_IMAGE}
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: 0
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
+  script:
+    - test -n "${GITHUB_RELEASE_TOKEN:-}" || { echo "GITHUB_RELEASE_TOKEN is not set"; exit 1; }
+    - git push "https://x-access-token:${GITHUB_RELEASE_TOKEN}@${GITHUB_REPO}.git" "refs/tags/${CI_COMMIT_TAG}"
+    - GITHUB_TOKEN="${GITHUB_RELEASE_TOKEN}" goreleaser release --clean
