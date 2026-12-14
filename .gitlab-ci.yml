@@ -2,8 +2,8 @@
 #
 #   test      gofmt, go vet, syntax of install.sh and go test, in one job: one checkout, one
 #             download of the modules
-#   release   on a tag v*: the builds, their checksums and install.sh published as a GitHub
-#             release of cml-x/rmia-cli, where install.sh downloads them
+#   release   on a tag v*: the builds, their checksums, install.sh and install.ps1 published as
+#             a GitHub release of cml-x/rmia-cli, where the install scripts download them
 #
 # The release job pushes the tag to GitHub first, with its commit, so that the release is made
 # on the same commit as the pipeline.

@@ -16,6 +16,16 @@ The script picks the build of the machine, checks it against `checksums.txt` and
 in `~/.rmia/config.json`, `https://<region>.platform.rmia.io` with `--region`, otherwise
 `https://platform.rmia.io`.
 
+On Windows, the same command runs in Git Bash. From PowerShell, `install.ps1` does the same:
+
+```powershell
+irm https://github.com/cml-x/rmia-cli/releases/latest/download/install.ps1 | iex
+iex "& { $(irm https://github.com/cml-x/rmia-cli/releases/latest/download/install.ps1) } -Region eu"
+```
+
+Both place `rmia.exe` in `%LOCALAPPDATA%\Programs\rmia` and add that folder to the PATH of the
+user; a terminal opened afterwards finds it.
+
 ## Use
 
 ```sh

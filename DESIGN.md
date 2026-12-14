@@ -353,8 +353,11 @@ their IP, which `node-external-ip` requires.
 
 The pipeline of GitLab builds a release from a tag `v*`: GoReleaser makes the binaries for
 Linux, macOS and Windows (amd64, arm64) and publishes them as a GitHub release with a checksums
-file and `install.sh`. The job first pushes the tag to GitHub with its commit, and the release
+file, `install.sh` and `install.ps1`. The job first pushes the tag to GitHub with its commit, and the release
 names that commit, so that what is downloaded is what the pipeline tested. GitHub keeps the
 downloads and the module path; GitLab runs the builds. An install script,
 `curl -sfL https://github.com/cml-x/rmia-cli/releases/latest/download/install.sh | sh`, picks the
-binary of the machine, checks its sum and places it in `/usr/local/bin`.
+binary of the machine, checks its sum and places it in `/usr/local/bin`. On Windows the same
+script runs in Git Bash, and `install.ps1` serves PowerShell; both place `rmia.exe` in
+`%LOCALAPPDATA%\Programs\rmia`, added to the PATH of the user, so that one copy serves every
+shell.

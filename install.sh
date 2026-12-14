@@ -8,7 +8,10 @@
 #   --region <name>     region of the platform, https://<name>.platform.rmia.io
 #                       (default https://platform.rmia.io)
 #   --version <tag>     version to install, such as v0.3.0 (default the latest)
-#   --dir <folder>      where to place rmia (default /usr/local/bin)
+#   --dir <folder>      where to place rmia (default /usr/local/bin; on Windows
+#                       %LOCALAPPDATA%\Programs\rmia, added to the PATH of the user)
+#
+# On Windows, it runs in Git Bash; install.ps1 does the same from PowerShell.
 #
 # The archive is checked against the checksums of the release before it is installed. Then
 # rmia config init asks the platform of the region, at <platform>/api/cli, where to sign in and
@@ -17,7 +20,7 @@
 set -eu
 
 repo="cml-x/rmia-cli"
-dest="${RMIA_INSTALL_DIR:-/usr/local/bin}"
+dest="${RMIA_INSTALL_DIR:-}"
 version="${RMIA_VERSION:-}"
 region=""
 
@@ -35,7 +38,14 @@ while [ $# -gt 0 ]; do
 done
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
-case "$os" in linux|darwin) ;; *) echo "rmia: no build for $os" >&2; exit 1 ;; esac
+case "$os" in
+  linux|darwin) ext=tar.gz; binary=rmia; default_dest=/usr/local/bin ;;
+  mingw*|msys*|cygwin*)
+    os=windows; ext=zip; binary=rmia.exe
+    default_dest=$(cygpath -u "${LOCALAPPDATA:?LOCALAPPDATA is not set}\\Programs\\rmia") ;;
+  *) echo "rmia: no build for $os" >&2; exit 1 ;;
+esac
+dest="${dest:-$default_dest}"
 case "$(uname -m)" in
   x86_64|amd64) arch=amd64 ;;
   aarch64|arm64) arch=arm64 ;;
@@ -47,7 +57,7 @@ if [ -n "$version" ]; then
 else
   base="https://github.com/$repo/releases/latest/download"
 fi
-archive="rmia_${os}_${arch}.tar.gz"
+archive="rmia_${os}_${arch}.${ext}"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -65,15 +75,29 @@ if [ -z "$want" ] || [ "$want" != "$got" ]; then
   exit 1
 fi
 
-tar -xzf "$tmp/$archive" -C "$tmp" rmia
-if [ -w "$dest" ] || { [ ! -e "$dest" ] && mkdir -p "$dest" 2>/dev/null; }; then
-  install -m 0755 "$tmp/rmia" "$dest/rmia"
+if [ "$os" = windows ]; then
+  if command -v unzip >/dev/null; then
+    unzip -oq "$tmp/$archive" "$binary" -d "$tmp"
+  else
+    powershell.exe -NoProfile -Command "Expand-Archive -Force '$(cygpath -w "$tmp/$archive")' '$(cygpath -w "$tmp")'"
+  fi
+  mkdir -p "$dest"
+  cp "$tmp/$binary" "$dest/$binary"
+  # The PATH of the user, so that PowerShell, cmd and the next Git Bash find it.
+  folder=$(cygpath -w "$dest")
+  powershell.exe -NoProfile -Command "\$p = [Environment]::GetEnvironmentVariable('Path', 'User'); if (-not ((\$p -split ';') -contains '$folder')) { [Environment]::SetEnvironmentVariable('Path', ((@(\$p, '$folder') | Where-Object { \$_ }) -join ';'), 'User') }"
 else
-  sudo install -m 0755 "$tmp/rmia" "$dest/rmia"
+  tar -xzf "$tmp/$archive" -C "$tmp" "$binary"
+  if [ -w "$dest" ] || { [ ! -e "$dest" ] && mkdir -p "$dest" 2>/dev/null; }; then
+    install -m 0755 "$tmp/$binary" "$dest/$binary"
+  else
+    sudo install -m 0755 "$tmp/$binary" "$dest/$binary"
+  fi
 fi
-echo "rmia $("$dest/rmia" version) installed in $dest"
+echo "rmia $("$dest/$binary" version) installed in $dest"
 
 # As the user who runs the script, not as root: the file belongs in their own ~/.rmia.
 set -- config init
 [ -n "$region" ] && set -- "$@" --region "$region"
-"$dest/rmia" "$@"
+"$dest/$binary" "$@"
+case ":$PATH:" in *":$dest:"*) ;; *) echo "Open a new terminal to have rmia in the PATH." ;; esac

@@ -29,3 +29,4 @@ release:
   target_commitish: "{{ .FullCommit }}"
   extra_files:
     - glob: ./install.sh
+    - glob: ./install.ps1
