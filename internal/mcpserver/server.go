@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,7 +92,7 @@ Nothing is kept between two calls: give business_unit, the id of the business un
 ` + common
 
 const common = `
-A state has a label and a signal: green ready, orange not ready, red failed, gray deploying or not activated. A change is written first (service_set, capacity_enable, resource_set) and reaches the cluster with the apply tool of the part. Integrations, API objects and messaging objects go through the resource_ tools, with their kind. Ask the user before a tool that takes something down or removes it.`
+A state has a label and a signal: green ready, orange not ready, red failed, blue being prepared or deployed, gray not deployed or not activated (a service of the environment that is deploying is gray too). A change is written first (service_set, capacity_enable, resource_set) and reaches the cluster with the apply tool of the part. Integrations, API objects and messaging objects go through the resource_ tools, with their kind. Ask the user before a tool that takes something down or removes it.`
 
 const (
 	settingsProperty    = "settings"
@@ -106,12 +107,17 @@ type Roots func(ctx context.Context, req *mcp.CallToolRequest) (Root, error)
 // New builds a server with one tool per entry and one per family, and the instructions given,
 // Local or Hosted. Every call runs in the tree of root.
 func New(version, instructions string, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
-	return Shared(version, instructions, root, func(context.Context, *mcp.CallToolRequest) (Root, error) { return root, nil }, entries, families)
+	return build(version, instructions, root, func(context.Context, *mcp.CallToolRequest) (Root, error) { return root, nil }, entries, families, false)
 }
 
-// Shared builds one server for many callers. The tools are read once, from the tree of shape,
-// which runs nothing; a call runs in the tree roots gives for it.
+// Shared builds one server for many callers, reached over HTTP. The tools are read once, from
+// the tree of shape, which runs nothing; a call runs in the tree roots gives for it. Its callers
+// have no rmia set-bu nor set-env: the answers do not send them there.
 func Shared(version, instructions string, shape Root, roots Roots, entries []Entry, families []Family) (*mcp.Server, error) {
+	return build(version, instructions, shape, roots, entries, families, true)
+}
+
+func build(version, instructions string, shape Root, roots Roots, entries []Entry, families []Family, hosted bool) (*mcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
@@ -125,6 +131,7 @@ func Shared(version, instructions string, shape Root, roots Roots, entries []Ent
 		if err != nil {
 			return nil, err
 		}
+		t.hosted = hosted
 		server.AddTool(t.definition(), t.handler(roots))
 	}
 	for _, f := range families {
@@ -132,6 +139,7 @@ func Shared(version, instructions string, shape Root, roots Roots, entries []Ent
 		if err != nil {
 			return nil, err
 		}
+		t.hosted = hosted
 		server.AddTool(t.definition(), t.handler(roots))
 	}
 	return server, nil
@@ -171,6 +179,8 @@ type tool struct {
 	// properties are the options of the members, in the order they first appear.
 	properties []property
 	settings   bool
+	// hosted: the callers reach the server over HTTP and have no rmia set-bu nor set-env.
+	hosted bool
 }
 
 func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
@@ -400,9 +410,10 @@ func (t *tool) handler(roots Roots) mcp.ToolHandler {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}, IsError: true}, nil
 		}
 		out, err := t.run(ctx, root, req.Params.Arguments)
+		out = t.reworded(out)
 		result := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}}
 		if err != nil {
-			text := err.Error()
+			text := t.reworded(err.Error())
 			if strings.TrimSpace(out) != "" {
 				text = out + "\n" + text
 			}
@@ -622,6 +633,37 @@ func writeSettings(settings map[string]any) (string, error) {
 		return "", err
 	}
 	return file.Name(), nil
+}
+
+// optionWord is an option of a command as an answer names it, such as --business-unit.
+var optionWord = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
+
+// hostedAdvice is what the CLI advises that a caller of the hosted server cannot do, and what
+// it can do instead.
+var hostedAdvice = strings.NewReplacer(
+	"run rmia set-bu <business unit>, or give ", "give ",
+	"run rmia set-bu <business unit>, give ", "give ",
+	"run rmia set-env <environment>, or give ", "give ",
+	"choose one with rmia set-bu <business unit>", "give business_unit on each call",
+	"choose one with rmia set-env <environment>", "give env on each call",
+)
+
+// reworded says an answer of a command in the words of the tool: an option is named by the
+// argument of the tool that gives it, and a caller of the hosted server is not sent to rmia
+// set-bu nor set-env.
+func (t *tool) reworded(text string) string {
+	if t.hosted {
+		text = hostedAdvice.Replace(text)
+	}
+	return optionWord.ReplaceAllStringFunc(text, func(word string) string {
+		flag := strings.TrimPrefix(word, "--")
+		for _, p := range t.properties {
+			if p.flag == flag {
+				return p.name
+			}
+		}
+		return word
+	})
 }
 
 func firstLine(text string) string {

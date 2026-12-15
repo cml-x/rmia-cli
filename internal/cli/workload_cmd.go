@@ -757,6 +757,30 @@ func newWorkloadDeleteCommand(d Deps, k workloadKind) *cobra.Command {
 	return cmd
 }
 
+// componentProperties reads the settings of a component as the platform gives them: a JSON
+// object, or the same object written in a string.
+func componentProperties(raw json.RawMessage) (map[string]any, error) {
+	properties := map[string]any{}
+	raw = json.RawMessage(strings.TrimSpace(string(raw)))
+	if len(raw) == 0 || string(raw) == "null" {
+		return properties, nil
+	}
+	if raw[0] == '"' {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(text) == "" {
+			return properties, nil
+		}
+		raw = json.RawMessage(text)
+	}
+	if err := json.Unmarshal(raw, &properties); err != nil {
+		return nil, err
+	}
+	return properties, nil
+}
+
 func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	var settings settingsFlags
@@ -795,18 +819,16 @@ func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 				return err
 			}
 			var current struct {
-				ComponentType string `json:"componentType"`
-				Properties    string `json:"properties"`
+				ComponentType string          `json:"componentType"`
+				Properties    json.RawMessage `json:"properties"`
 			}
 			path := t.path("/platform/v1/%s/%s/components/%s", at.collection, at.app, component)
 			if err := t.call(cmd.Context(), http.MethodGet, path, nil, &current); err != nil {
 				return err
 			}
-			merged := map[string]any{}
-			if current.Properties != "" {
-				if err := json.Unmarshal([]byte(current.Properties), &merged); err != nil {
-					return fmt.Errorf("the settings of %s cannot be read: %w", component, err)
-				}
+			merged, err := componentProperties(current.Properties)
+			if err != nil {
+				return fmt.Errorf("the settings of %s cannot be read: %w", component, err)
 			}
 			for key, value := range changes {
 				merged[key] = value
