@@ -53,7 +53,8 @@ A state has a label and a signal, the ones of the console:
 | green | ready |
 | orange | not ready; a reason comes with it |
 | red | failed; the message of the failed step comes with it |
-| gray | deploying, or not activated |
+| blue | being prepared or deployed (integrations, API objects, messaging objects) |
+| gray | not deployed, or not activated; a service of the environment that is deploying is gray too |
 
 Start from the widest view and go down only where a signal is not green:
 
