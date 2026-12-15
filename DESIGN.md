@@ -12,7 +12,7 @@ this page is still to build.
 | Topic | Decision |
 |---|---|
 | Language, repository | Go (cobra), new repository `github.com/cml-x/rmia-cli`, one binary per OS |
-| Access to the hub | Through the API of the platform with the user's Zitadel token. The CLI never holds a kubeconfig of the hub |
+| Access to the hub | Through the API of the platform with the user's token from the sign-in service. The CLI never holds a kubeconfig of the hub |
 | Sign-in | `rmia login`, authorization code with PKCE in the browser, as the console; device code with `--no-browser` |
 | Labels of a cluster | Prefixed keys, `rmia.io/org` and `rmia.io/business-unit` |
 | Owner of a cluster | A business unit (`--business-unit`, its organization is deduced) or a whole organization (`--org` alone, every business unit of it sees the cluster). One of the two is required |
@@ -23,7 +23,7 @@ this page is still to build.
 | `rmia add node` | Agents only |
 | Settings of an addon | Set by the platform when it sets the addon up; the CLI never sends any |
 | Shared clusters | `rmia.io/shared=true` offers a cluster of the platform to every business unit. The CLI cannot register one, and no business unit can change it |
-| Value of `rmia.io/org` | The Zitadel id of the organization, which never changes; its name goes in the annotation `rmia.io/org-name` |
+| Value of `rmia.io/org` | The id of the organization in the sign-in service, which never changes; its name goes in the annotation `rmia.io/org-name` |
 | `create cluster` and k3s | Separate commands. `create cluster` refuses a host without k3s and names the `rmia install k3s` command to run |
 | Release | GitHub releases with checksums, and an install script |
 
@@ -232,7 +232,7 @@ and `config init` keeps the organization and business unit only when the platfor
 ### Choosing the business unit and the environment
 
 `login` does what the console does after signing in. It reads the business units of the
-organization (Zitadel projects) and keeps them; the one already chosen stays while it exists,
+organization (projects of the sign-in service) and keeps them; the one already chosen stays while it exists,
 else the only one is taken, else the person chooses in a list. With none, the person names a first
 one: the name, written in capitals, 12 characters at most, goes to `POST
 <platform>/api/auth-server/business-units`, the route the console creates business units with.
@@ -253,7 +253,7 @@ together. `internal/filestore` keeps `~/.rmia` sound:
 | Two writers of one file | Each writes a temporary file of its own, then renames it over the file |
 | A reader seeing half a file | The rename replaces the file whole; on Windows, files are read with `FILE_SHARE_DELETE`, so a rename is not refused by a reader, and refusals of a file in use are tried again |
 | A change lost between reading and writing `config.json` | `ContextFile.Update` applies the change under a lock between processes (`config.json.lock`), on the file as it is then. A person choosing in a list does it outside the lock |
-| The session renewed by several at once | Zitadel gives a new refresh token on each renewal and refuses the old one. The renewal holds a mutex and the lock `credentials.json.lock`, reads the file again once it has them, and renews only if no other did |
+| The session renewed by several at once | The sign-in service gives a new refresh token on each renewal and refuses the old one. The renewal holds a mutex and the lock `credentials.json.lock`, reads the file again once it has them, and renews only if no other did |
 | A machine losing power | `credentials.json` is written to the disk before it is renamed (`WriteDurable`); the other files, which can be had again, are not, as a flush costs about 100 ms |
 
 The tests run these cases in real processes: 12 writing one file under its lock while another
@@ -382,7 +382,7 @@ their IP, which `node-external-ip` requires.
 
 | Where | Change |
 |---|---|
-| Zitadel | One native application per region, authorization code with PKCE and device code, redirections `http://127.0.0.1:53682/cli/callback` and `http://localhost:53682/cli/callback` in development mode (`--callback-port` needs its own redirection) |
+| Sign-in service | One native application per region, authorization code with PKCE and device code, redirections `http://127.0.0.1:53682/cli/callback` and `http://localhost:53682/cli/callback` in development mode (`--callback-port` needs its own redirection) |
 | environment-service `POST /clusters` | Accept `kubeConfig` and `org` in the body schema (today only `name`, `provider`, `region`, `config`; Fastify drops the rest), check the memberships, set `rmia.io/org` and `rmia.io/business-unit` |
 | environment-service `GET /clusters` | Filter on the new keys. Today the list filters on `<organization>=yes` and `<region>=yes` (`label-builder.js`), while creation sets `project=<business unit>`: two conventions to retire together |
 | Existing clusters | Relabel them once with the new keys before the old ones are removed |
