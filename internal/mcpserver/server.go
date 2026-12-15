@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -126,20 +125,28 @@ func build(version, instructions string, shape Root, roots Roots, entries []Entr
 		&mcp.ServerOptions{Instructions: instructions},
 	)
 	tree := shape(io.Discard, "")
+	tools := make([]*tool, 0, len(entries)+len(families))
+	named := commands{}
 	for _, e := range entries {
 		t, err := toolOfEntry(tree, e)
 		if err != nil {
 			return nil, err
 		}
-		t.hosted = hosted
-		server.AddTool(t.definition(), t.handler(roots))
+		tools = append(tools, t)
+		named[e.Command] = command{tool: t, member: t.members[0]}
 	}
 	for _, f := range families {
 		t, err := toolOfFamily(tree, f)
 		if err != nil {
 			return nil, err
 		}
-		t.hosted = hosted
+		tools = append(tools, t)
+		for i, m := range f.Members {
+			named[m.Command] = command{tool: t, member: t.members[i]}
+		}
+	}
+	for _, t := range tools {
+		t.hosted, t.commands = hosted, named
 		server.AddTool(t.definition(), t.handler(roots))
 	}
 	return server, nil
@@ -181,6 +188,8 @@ type tool struct {
 	settings   bool
 	// hosted: the callers reach the server over HTTP and have no rmia set-bu nor set-env.
 	hosted bool
+	// commands are the commands of rmia the tools of the server run.
+	commands commands
 }
 
 func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
@@ -348,6 +357,7 @@ func (t *tool) definition() *mcp.Tool {
 		}
 	}
 	for _, p := range t.properties {
+		p.description = t.reworded(p.description)
 		only := t.kindsWith(p.name)
 		if len(only) > 0 {
 			p.description += " (" + kindProperty + " " + strings.Join(only, ", ") + " only)"
@@ -372,7 +382,7 @@ func (t *tool) definition() *mcp.Tool {
 	return &mcp.Tool{
 		Name:        t.name,
 		Title:       t.title,
-		Description: t.description,
+		Description: t.help(t.description),
 		InputSchema: schema,
 		Annotations: annotations,
 	}
@@ -633,37 +643,6 @@ func writeSettings(settings map[string]any) (string, error) {
 		return "", err
 	}
 	return file.Name(), nil
-}
-
-// optionWord is an option of a command as an answer names it, such as --business-unit.
-var optionWord = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
-
-// hostedAdvice is what the CLI advises that a caller of the hosted server cannot do, and what
-// it can do instead.
-var hostedAdvice = strings.NewReplacer(
-	"run rmia set-bu <business unit>, or give ", "give ",
-	"run rmia set-bu <business unit>, give ", "give ",
-	"run rmia set-env <environment>, or give ", "give ",
-	"choose one with rmia set-bu <business unit>", "give business_unit on each call",
-	"choose one with rmia set-env <environment>", "give env on each call",
-)
-
-// reworded says an answer of a command in the words of the tool: an option is named by the
-// argument of the tool that gives it, and a caller of the hosted server is not sent to rmia
-// set-bu nor set-env.
-func (t *tool) reworded(text string) string {
-	if t.hosted {
-		text = hostedAdvice.Replace(text)
-	}
-	return optionWord.ReplaceAllStringFunc(text, func(word string) string {
-		flag := strings.TrimPrefix(word, "--")
-		for _, p := range t.properties {
-			if p.flag == flag {
-				return p.name
-			}
-		}
-		return word
-	})
 }
 
 func firstLine(text string) string {

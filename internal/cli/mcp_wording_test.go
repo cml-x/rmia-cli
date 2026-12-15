@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -86,7 +87,7 @@ func TestIntegrationSetReadsTheSettingsTheWayThePlatformGivesThem(t *testing.T) 
 			"kind": "integration", "name": "orders",
 			"routes": []any{map[string]any{"name": "orders.yaml", "content": "- from:\n    uri: timer:tick\n"}},
 		})
-		if failed {
+		if failed || !strings.Contains(text, "Deploy them with: resource_apply (kind integration, name orders)") {
 			t.Fatalf("%s: %s", name, text)
 		}
 		put := api.last("PUT")
@@ -99,6 +100,37 @@ func TestIntegrationSetReadsTheSettingsTheWayThePlatformGivesThem(t *testing.T) 
 			t.Fatalf("%s: sent %+v to %s", name, sent, put.path)
 		}
 	}
+}
+
+func TestHostedMCPHelpsSpeakOfToolsAndArguments(t *testing.T) {
+	agent := hostedAgentOf(t, depsWith(&memContext{}, &fakeAPI{}))
+	list, err := agent.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal := regexp.MustCompile(`rmia (login|set-bu|set-env)|-o json|--(business-unit|env|wait|force|file|set|use)\b|~/\.rmia`)
+	for _, tool := range list.Tools {
+		schema, _ := json.Marshal(tool.InputSchema)
+		if found := terminal.FindString(tool.Description + "\n" + string(schema)); found != "" {
+			t.Errorf("%s speaks of %q:\n%s", tool.Name, found, tool.Description)
+		}
+	}
+}
+
+func TestLocalMCPHelpsKeepTheContextOfTheMachine(t *testing.T) {
+	list, err := agentOf(t, depsWith(&memContext{}, &fakeAPI{})).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == "env_list" {
+			if !strings.Contains(tool.Description, "rmia set-bu or business_unit") || strings.Contains(tool.Description, "-o json") {
+				t.Fatalf("env_list:\n%s", tool.Description)
+			}
+			return
+		}
+	}
+	t.Fatal("no env_list")
 }
 
 func TestComponentPropertiesOfNothing(t *testing.T) {

@@ -614,7 +614,7 @@ func (a *workloadApply) bind(cmd *cobra.Command) {
 		cmd.Flags().BoolVar(&a.now, "apply", false, "deploy it once created, as rmia ... apply does")
 	}
 	cmd.Flags().StringVar(&a.workflow, "workflow", "", "component to run the workflow of its component, workflow-<environment>-<component>, or the name of a workflow (default: the workflow of the environment)")
-	cmd.Flags().BoolVar(&a.force, "force", false, "apply even if nothing changed since the last deployment")
+	cmd.Flags().BoolVar(&a.force, "force", false, "start even while a deployment is under way")
 	a.wait.bind(cmd)
 }
 
@@ -662,7 +662,7 @@ func newWorkloadApplyCommand(d Deps, k workloadKind) *cobra.Command {
 		Long: k.longOf("Deploys "+k.a()+" in the environment, started as from the console. The workflow is the one of\n"+
 			"the environment, workflow-<environment>; --workflow component runs the one of its component.",
 			k.needs(), "a new revision of the "+k.one+", deployed.", "the workflow run; with --wait, the state once settled.",
-			"safe; refused while nothing changed, unless --force.", k.path+" status <name>."),
+			"safe; every apply deploys a new revision, even with nothing changed. Refused while a\n          deployment is under way, unless --force.", k.path+" status <name>."),
 		Example: "  " + k.path + " apply <name> --wait 5m\n  " + k.path + " apply <name> --workflow component",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

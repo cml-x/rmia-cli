@@ -144,7 +144,7 @@ its message, so that the agent can correct its call.
 | No `output` property | The answer is always the JSON of the platform |
 | Positional arguments after `--` | A value starting with a dash is never read as an option |
 | Hints: read-only, write, destructive | Set per entry of the list; `delete`, `recycle`, `unbind`, `undistribute`, `capacity disable` and `capacity reset` are destructive, so that the application can ask first |
-| An answer names the inputs of the tool, not the options | A message of a command such as "give --env" reaches the agent as "give env", the input it can give; on the hosted server, the advice to run `rmia set-bu` or `rmia set-env` is left out, since its callers have neither |
+| Answers and helps name the tools and their inputs, not the commands and their options | A text of a command reaches the agent in the words of the tools: "give --env" becomes "give env", and "rmia integration apply orders" becomes "resource_apply (kind integration, name orders)", an option being read with the command named before it. The help of a tool prints what `-o json` gives, since a tool always asks for JSON. On the hosted server, `rmia login`, `rmia set-bu`, `rmia set-env` and `~/.rmia` are left out of the answers and the helps, since its callers have none of them |
 | `--yes` stays an input of the tools that have it | The agent states the confirmation of the user, as the command line does. Only `yes: true` confirms: `false`, like `--yes=false`, is refused before the platform is called |
 
 A command added to the list needs its positional arguments named there; the server refuses to

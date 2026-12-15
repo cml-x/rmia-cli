@@ -183,7 +183,8 @@ Writes:   nothing.`),
 			`Deploys the object with the workflow of the environment, as from the console. With wait, follows the deployment until it settles and gives the state.
 
 Writes:   a new revision of the object, deployed.
-Again:    safe; refused while nothing changed, unless force is true.
+Again:    safe; every apply deploys a new revision, even with nothing changed. Refused while a
+          deployment is under way, unless force is true.
 Next:     resource_status.`, mcpName),
 		mcpFamily("resource_recycle", "recycle", mcpserver.Destructive, mcpKinds,
 			"Undeploy an integration, an API object or a messaging object, keeping its settings",
