@@ -34,61 +34,6 @@ type Context struct {
 	BusinessUnits []Named `json:"businessUnits,omitempty"`
 	// Environment is the one of rmia set-env: its name (ID), which the API takes, and its alias.
 	Environment *Named `json:"environment,omitempty"`
-	// RemoteServers are the servers the commands of rmia remote reached from this machine;
-	// RemoteServer is the host of the one they reach when --host is not given.
-	RemoteServers []RemoteServer `json:"remoteServers,omitempty"`
-	RemoteServer  string         `json:"remoteServer,omitempty"`
-	// Addons are the command-line tools of rmia addon enable, whose commands rmia passes on.
-	Addons []Addon `json:"addons,omitempty"`
-}
-
-// Addon is a command-line tool enabled with rmia addon enable, and the program rmia runs for it.
-type Addon struct {
-	Name    string `json:"name"`
-	Program string `json:"program"`
-}
-
-// AddonOf is the addon enabled under that name.
-func (c Context) AddonOf(name string) (Addon, bool) {
-	for _, a := range c.Addons {
-		if a.Name == name {
-			return a, true
-		}
-	}
-	return Addon{}, false
-}
-
-// RemoteServer is a server reached over SSH: how to reach it and what rmia installed on it.
-type RemoteServer struct {
-	Host       string `json:"host"`
-	User       string `json:"user"`
-	SSHKey     string `json:"sshKey,omitempty"`
-	KnownHosts string `json:"knownHosts,omitempty"`
-	Role       string `json:"role,omitempty"`
-}
-
-// RecordRemoteServer adds the server, or replaces the one of the same host.
-func (c *Context) RecordRemoteServer(r RemoteServer) {
-	for i, known := range c.RemoteServers {
-		if known.Host == r.Host {
-			if r.Role == "" {
-				r.Role = known.Role
-			}
-			c.RemoteServers[i] = r
-			return
-		}
-	}
-	c.RemoteServers = append(c.RemoteServers, r)
-}
-
-// RemoteServerOf is the server recorded for a host.
-func (c Context) RemoteServerOf(host string) (RemoteServer, bool) {
-	for _, r := range c.RemoteServers {
-		if host != "" && r.Host == host {
-			return r, true
-		}
-	}
-	return RemoteServer{}, false
 }
 
 const domain = "rmia.io"

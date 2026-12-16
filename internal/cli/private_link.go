@@ -27,7 +27,7 @@ Needs:    the file of the link; --host, or the current server of rmia remote use
           server rmia does not know yet; SSH access with a key, the host in known_hosts or
           --accept-new-host; for IPsec, --psk-file.
 Writes:   the WireGuard interface or the strongSwan connection on the host, and its firewall rule;
-          the server in ~/.rmia/config.json, without making it current.
+          the server in ~/.rmia/remote/servers.json, without making it current.
 Prints:   the address and, for WireGuard, the public key to enter in the link; or that the
           environment is connected.
 Again:    safe; the key made on the host is kept. Run it again to see the tunnel connected.`,

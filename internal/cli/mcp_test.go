@@ -330,7 +330,7 @@ func TestMCPServesTheSSHCommandsOnTheLocalServerOnly(t *testing.T) {
 func TestMCPKubectlSplitsItsArguments(t *testing.T) {
 	ctx := knownServers()
 	dialer := &recordingDialer{}
-	result, err := agentOf(t, Deps{Context: ctx, Dialer: dialer, Home: t.TempDir()}).CallTool(context.Background(), &mcp.CallToolParams{
+	result, err := agentOf(t, Deps{Context: &memContext{}, RemoteFile: ctx, Dialer: dialer, Home: t.TempDir()}).CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "remote_kubectl",
 		Arguments: map[string]any{"arguments": "get pod -n kube-system -l 'app in (a, b)'", "host": "198.51.100.20"},
 	})

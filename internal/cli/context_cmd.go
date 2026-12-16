@@ -238,7 +238,8 @@ in, your organization and the business unit of rmia set-bu. It holds no secret: 
 		Long: `Sets the region the CLI talks to: https://<region>.platform.rmia.io, or platform.rmia.io
 without --region. rmia asks that platform, at /api/cli, where to sign in and where its API is,
 and writes it in ~/.rmia/config.json. The organization and the business unit are kept when the
-region stays the same; sign in again after changing region.
+region stays the same; sign in again after changing region. The servers of rmia remote and the
+addons are in files of their own, which it does not touch.
 
 Needs:    nothing; the platform of the region must answer at /api/cli.
 Writes:   ~/.rmia/config.json; nothing is written when the platform does not answer.

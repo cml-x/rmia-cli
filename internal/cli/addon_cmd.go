@@ -148,7 +148,7 @@ Prints:   one line per addon: name, state, program, what it is.`,
 		Example: "  rmia addon list",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := d.Context.Load()
+			c, err := d.addonFile().Load()
 			if err != nil {
 				return err
 			}
@@ -156,7 +156,7 @@ Prints:   one line per addon: name, state, program, what it is.`,
 			fmt.Fprintln(w, "NAME\tSTATE\tPROGRAM\tWHAT IT IS")
 			for _, a := range cliAddons {
 				state, program := "disabled", "-"
-				if enabled, ok := c.AddonOf(a.name); ok {
+				if enabled, ok := c.Of(a.name); ok {
 					state, program = "enabled", enabled.Program
 				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", a.name, state, program, a.short)
@@ -184,7 +184,7 @@ name of the addon: rmia camel log.
 Needs:    for camel, Java 21 or later (JAVA_HOME or the PATH); access to camel.apache.org and
           Maven Central when it installs.
 Writes:   the tool where its script puts it (~/.local/bin/camel, or %LOCALAPPDATA%\Apache Camel);
-          the addon in ~/.rmia/config.json.
+          the addon in ~/.rmia/addons/addons.json.
 Prints:   what the script prints, then the program rmia runs and how to call its commands.
 Again:    safe; the script keeps a version already installed and moves within the line of 4.22.`,
 		Example: `  rmia addon enable camel
@@ -209,14 +209,14 @@ Again:    safe; the script keeps a version already installed and moves within th
 			if program == "" {
 				return fmt.Errorf("the script of %s ended, but %s is neither in %s nor on the PATH", addon.name, addon.name, strings.Join(addon.places(runtime.GOOS), ", "))
 			}
-			if _, err := updateContext(cmd.Context(), d, func(c *config.Context) {
-				kept := c.Addons[:0]
-				for _, a := range c.Addons {
+			if _, err := d.addonFile().Update(cmd.Context(), func(c *config.Addons) {
+				kept := c.Enabled[:0]
+				for _, a := range c.Enabled {
 					if a.Name != addon.name {
 						kept = append(kept, a)
 					}
 				}
-				c.Addons = append(kept, config.Addon{Name: addon.name, Program: program})
+				c.Enabled = append(kept, config.Addon{Name: addon.name, Program: program})
 			}); err != nil {
 				return err
 			}
@@ -247,7 +247,7 @@ func newAddonDisableCommand(d Deps) *cobra.Command {
 and keeps working on its own; the command to remove it is printed.
 
 Needs:    nothing.
-Writes:   the addon out of ~/.rmia/config.json; nothing else.
+Writes:   the addon out of ~/.rmia/addons/addons.json; nothing else.
 Prints:   that the addon is disabled, and how to remove the tool.
 Again:    safe.`,
 		Example: "  rmia addon disable camel",
@@ -258,16 +258,16 @@ Again:    safe.`,
 				return err
 			}
 			var was config.Addon
-			if _, err := updateContext(cmd.Context(), d, func(c *config.Context) {
-				kept := c.Addons[:0]
-				for _, a := range c.Addons {
+			if _, err := d.addonFile().Update(cmd.Context(), func(c *config.Addons) {
+				kept := c.Enabled[:0]
+				for _, a := range c.Enabled {
 					if a.Name == addon.name {
 						was = a
 						continue
 					}
 					kept = append(kept, a)
 				}
-				c.Addons = kept
+				c.Enabled = kept
 			}); err != nil {
 				return err
 			}
@@ -286,10 +286,10 @@ Again:    safe.`,
 // commands neither rmia nor another enabled addon has, without the name. The commands of an addon
 // that is not enabled are there too, to refuse and say how to enable it.
 func addAddonCommands(root *cobra.Command, d Deps) {
-	if d.Context == nil {
+	if d.Home == "" && d.AddonFile == nil {
 		return
 	}
-	c, err := d.Context.Load()
+	c, err := d.addonFile().Load()
 	if err != nil {
 		return
 	}
@@ -302,7 +302,7 @@ func addAddonCommands(root *cobra.Command, d Deps) {
 	}
 	claims := map[string]int{}
 	for _, addon := range cliAddons {
-		if _, ok := c.AddonOf(addon.name); ok {
+		if _, ok := c.Of(addon.name); ok {
 			for _, name := range addon.commands {
 				claims[name]++
 			}
@@ -313,7 +313,7 @@ func addAddonCommands(root *cobra.Command, d Deps) {
 		if taken[addon.name] {
 			continue
 		}
-		enabled, ok := c.AddonOf(addon.name)
+		enabled, ok := c.Of(addon.name)
 		if !ok {
 			root.AddCommand(refuse(addon.name, []string{addon.name}))
 			for _, name := range addon.commands {

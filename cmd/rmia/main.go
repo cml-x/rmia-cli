@@ -45,6 +45,9 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := config.MoveMachineFiles(ctx, home); err != nil {
+		return err
+	}
 	// Every client of the process, the catalog's included, names rmia and carries the trace.
 	http.DefaultTransport = platform.Tagged(http.DefaultTransport, version)
 	httpClient := &http.Client{Timeout: 60 * time.Second}

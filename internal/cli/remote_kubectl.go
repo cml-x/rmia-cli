@@ -115,18 +115,18 @@ keeps its user and key; for another one, give --user, and --ssh-key when the key
 of rmia remote init or of the SSH agent. Nothing is tried on the server.
 
 Needs:    --user for a server rmia does not know yet (rmia remote list shows those it knows).
-Writes:   the server, as the current one, in ~/.rmia/config.json.
+Writes:   the server, as the current one, in ~/.rmia/remote/servers.json.
 Prints:   the server now current.`,
 		Example: `  rmia remote use 203.0.113.10
   rmia remote use 198.51.100.20 --user admin --ssh-key ~/.ssh/lyon.pem`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ssh.host = args[0]
-			c, err := d.Context.Load()
+			r, err := d.remoteFile().Load()
 			if err != nil {
 				return err
 			}
-			known, ok := c.RemoteServerOf(ssh.host)
+			known, ok := r.Of(ssh.host)
 			if ok {
 				ssh.fill(known)
 			}
@@ -160,26 +160,26 @@ Prints:   one line per server: current, host, user, key, role.`,
 		Example: `  rmia remote list`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := d.Context.Load()
+			r, err := d.remoteFile().Load()
 			if err != nil {
 				return err
 			}
-			if len(c.RemoteServers) == 0 {
+			if len(r.Servers) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "No server yet. Install one with: rmia remote cluster init --host <host> --user <user>")
 				return nil
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(w, "\tHOST\tUSER\tKEY\tROLE")
-			for _, r := range c.RemoteServers {
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", currentMark(c, r), r.Host, r.User, orDash(r.SSHKey), orDash(r.Role))
+			for _, s := range r.Servers {
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", currentMark(r, s), s.Host, s.User, orDash(s.SSHKey), orDash(s.Role))
 			}
 			return w.Flush()
 		},
 	}
 }
 
-func currentMark(c config.Context, r config.RemoteServer) string {
-	if r.Host == c.RemoteServer {
+func currentMark(r config.Remote, s config.RemoteServer) string {
+	if s.Host == r.Current {
 		return "*"
 	}
 	return ""

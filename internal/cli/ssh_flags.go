@@ -46,17 +46,17 @@ func (f *sshFlags) target(home string) (remote.Target, error) {
 // when --host is not given, then the user and key recorded for the host. It prints the server
 // the command acts on.
 func (f *sshFlags) resolve(cmd *cobra.Command, d Deps) (remote.Target, error) {
-	c, err := d.Context.Load()
+	r, err := d.remoteFile().Load()
 	if err != nil {
 		return remote.Target{}, err
 	}
 	if f.host == "" {
-		if c.RemoteServer == "" {
-			return remote.Target{}, noCurrentServer(c)
+		if r.Current == "" {
+			return remote.Target{}, noCurrentServer(r)
 		}
-		f.host = c.RemoteServer
+		f.host = r.Current
 	}
-	if known, ok := c.RemoteServerOf(f.host); ok {
+	if known, ok := r.Of(f.host); ok {
 		f.fill(known)
 	}
 	if f.user == "" {
@@ -85,22 +85,22 @@ func (f *sshFlags) fill(known config.RemoteServer) {
 // record keeps how the server was reached, for the next commands; current makes it the server
 // they reach without --host.
 func (f *sshFlags) record(cmd *cobra.Command, d Deps, role string, current bool) error {
-	_, err := updateContext(cmd.Context(), d, func(c *config.Context) {
-		c.RecordRemoteServer(config.RemoteServer{Host: f.host, User: f.user, SSHKey: f.key, KnownHosts: f.knownHosts, Role: role})
+	_, err := d.remoteFile().Update(cmd.Context(), func(r *config.Remote) {
+		r.Record(config.RemoteServer{Host: f.host, User: f.user, SSHKey: f.key, KnownHosts: f.knownHosts, Role: role})
 		if current {
-			c.RemoteServer = f.host
+			r.Current = f.host
 		}
 	})
 	return err
 }
 
-func noCurrentServer(c config.Context) error {
-	if len(c.RemoteServers) == 0 {
+func noCurrentServer(r config.Remote) error {
+	if len(r.Servers) == 0 {
 		return errors.New("no server yet: give --host and --user, or install one with rmia remote cluster init --host <host> --user <user>")
 	}
-	hosts := make([]string, len(c.RemoteServers))
-	for i, r := range c.RemoteServers {
-		hosts[i] = r.Host
+	hosts := make([]string, len(r.Servers))
+	for i, s := range r.Servers {
+		hosts[i] = s.Host
 	}
 	return fmt.Errorf("no current server: give --host, or choose one with rmia remote use <host> (%s)", strings.Join(hosts, ", "))
 }

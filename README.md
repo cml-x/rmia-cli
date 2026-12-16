@@ -148,7 +148,7 @@ is tested alone and can be replaced without touching the others.
 | `cmd/rmia` | Composition root: builds the real collaborators and hands them to the commands |
 | `internal/cli` | Cobra commands. They know the interfaces of `deps.go` only |
 | `internal/auth` | Browser sign-in with PKCE, device sign-in, storage of the session, renewal of the access token |
-| `internal/config` | `~/.rmia/config.json` and the address of each region |
+| `internal/config` | `~/.rmia/config.json` and the address of each region; `remote/servers.json` and `addons/addons.json`, the files of this machine |
 | `internal/platform` | Calls to the API of the platform |
 | `internal/mcpserver` | MCP server: turns a list of commands into tools and runs them in the process |
 | `hosted` | The same MCP server over HTTP, on the token of each caller, with its traces and logs through OpenTelemetry; the only package other modules import |

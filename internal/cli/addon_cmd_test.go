@@ -56,10 +56,10 @@ func (f *fakePrograms) Download(_ context.Context, url string) ([]byte, error) {
 	return []byte("#!/bin/sh\n"), nil
 }
 
-func runPrograms(t *testing.T, ctx *memContext, p *fakePrograms, args ...string) (string, error) {
+func runPrograms(t *testing.T, addons *memFile[config.Addons], p *fakePrograms, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	root := NewRootCommand(Deps{Out: &out, Err: &out, Home: t.TempDir(), Context: ctx, Programs: p})
+	root := NewRootCommand(Deps{Out: &out, Err: &out, Home: t.TempDir(), Context: &memContext{}, Programs: p, AddonFile: addons})
 	root.SetArgs(args)
 	err := Execute(context.Background(), root)
 	return out.String(), err
@@ -74,7 +74,7 @@ func TestAddonEnableInstallsCamelWithItsScript(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
-	ctx := &memContext{}
+	ctx := &memFile[config.Addons]{}
 	p := withJava("21.0.2")
 	p.installs = "/home/me/.local/bin/camel"
 	out, err := runPrograms(t, ctx, p, "addon", "enable", "camel", "--version", "4.22.2")
@@ -87,8 +87,8 @@ func TestAddonEnableInstallsCamelWithItsScript(t *testing.T) {
 	if got := strings.Join(p.runs[0].args, " "); !strings.Contains(got, "4.22.2") {
 		t.Fatalf("installer args = %s", got)
 	}
-	if a, ok := ctx.c.AddonOf("camel"); !ok || a.Program != "/home/me/.local/bin/camel" {
-		t.Fatalf("addons = %+v", ctx.c.Addons)
+	if a, ok := ctx.v.Of("camel"); !ok || a.Program != "/home/me/.local/bin/camel" {
+		t.Fatalf("addons = %+v", ctx.v.Enabled)
 	}
 	if !strings.Contains(out, "rmia camel log") {
 		t.Fatalf("out = %s", out)
@@ -100,7 +100,7 @@ func TestAddonEnableInstallsTheVersionOfThePlatform(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
-	ctx := &memContext{}
+	ctx := &memFile[config.Addons]{}
 	p := withJava("25")
 	p.path["camel"] = "/opt/camel/bin/camel"
 	if _, err := runPrograms(t, ctx, p, "addon", "enable", "camel"); err != nil {
@@ -115,22 +115,19 @@ func TestAddonEnableRefusesAnOldJava(t *testing.T) {
 	t.Setenv("JAVA_HOME", "")
 	for _, version := range []string{"17.0.9", "1.8.0_392"} {
 		p := withJava(version)
-		_, err := runPrograms(t, &memContext{}, p, "addon", "enable", "camel")
+		_, err := runPrograms(t, &memFile[config.Addons]{}, p, "addon", "enable", "camel")
 		if err == nil || !strings.Contains(err.Error(), "Java 21") || p.script != "" {
 			t.Fatalf("java %s: err = %v", version, err)
 		}
 	}
 	p := &fakePrograms{path: map[string]string{}}
-	if _, err := runPrograms(t, &memContext{}, p, "addon", "enable", "camel"); err == nil || !strings.Contains(err.Error(), "no") {
+	if _, err := runPrograms(t, &memFile[config.Addons]{}, p, "addon", "enable", "camel"); err == nil || !strings.Contains(err.Error(), "no") {
 		t.Fatalf("without java: err = %v", err)
 	}
 }
 
-func camelEnabled() *memContext {
-	ctx := &memContext{}
-	ctx.c, _ = config.ForRegion("")
-	ctx.c.Addons = []config.Addon{{Name: "camel", Program: "/opt/camel/bin/camel"}}
-	return ctx
+func camelEnabled() *memFile[config.Addons] {
+	return &memFile[config.Addons]{v: config.Addons{Enabled: []config.Addon{{Name: "camel", Program: "/opt/camel/bin/camel"}}}}
 }
 
 func TestAddonCommandsRunAsCommandsOfRmia(t *testing.T) {
@@ -173,8 +170,8 @@ func TestAddonCommandsEndWithTheStatusOfTheTool(t *testing.T) {
 func TestAddonCommandsAreAbsentWhenDisabled(t *testing.T) {
 	ctx := camelEnabled()
 	out, err := runPrograms(t, ctx, &fakePrograms{path: map[string]string{}}, "addon", "disable", "camel")
-	if err != nil || len(ctx.c.Addons) != 0 || !strings.Contains(out, "stays installed") {
-		t.Fatalf("err = %v, addons = %+v, out = %s", err, ctx.c.Addons, out)
+	if err != nil || len(ctx.v.Enabled) != 0 || !strings.Contains(out, "stays installed") {
+		t.Fatalf("err = %v, addons = %+v, out = %s", err, ctx.v.Enabled, out)
 	}
 	p := &fakePrograms{path: map[string]string{}}
 	for _, args := range [][]string{{"init", "hello.yaml"}, {"run", "hello.yaml"}, {"camel", "log"}} {

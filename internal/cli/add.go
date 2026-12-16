@@ -35,29 +35,29 @@ on the server once. The agent gets the k3s version of the server.
 
 Needs:    a server installed with rmia remote cluster init; --host; SSH access to both with a key,
           the hosts in known_hosts or --accept-new-host.
-Writes:   k3s as an agent on --host; firewall rules on both hosts; the host in ~/.rmia/config.json.
+Writes:   k3s as an agent on --host; firewall rules on both hosts; the host in ~/.rmia/remote/servers.json.
 Prints:   the name of the node once it is ready.
 Again:    safe; a node already in the cluster is kept.`,
 		Example: `  rmia remote server add --host 203.0.113.11
   rmia remote server add --server-host 203.0.113.10 --host 203.0.113.12 --user ubuntu --node-label zone=b`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := d.Context.Load()
+			c, err := d.remoteFile().Load()
 			if err != nil {
 				return err
 			}
 			srv := sshFlags{host: f.serverHost, knownHosts: f.ssh.knownHosts, acceptNewHost: f.ssh.acceptNewHost}
 			if srv.host == "" {
-				if c.RemoteServer == "" {
+				if c.Current == "" {
 					return noCurrentServer(c)
 				}
-				srv.host = c.RemoteServer
+				srv.host = c.Current
 			}
-			if known, ok := c.RemoteServerOf(srv.host); ok {
+			if known, ok := c.Of(srv.host); ok {
 				srv.fill(known)
 			}
 			srv.fill(config.RemoteServer{User: f.ssh.user, SSHKey: f.ssh.key})
-			if known, ok := c.RemoteServerOf(f.ssh.host); ok {
+			if known, ok := c.Of(f.ssh.host); ok {
 				f.ssh.fill(known)
 			}
 			f.ssh.fill(config.RemoteServer{User: srv.user, SSHKey: srv.key})

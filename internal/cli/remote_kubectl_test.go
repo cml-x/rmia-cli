@@ -33,22 +33,30 @@ func (d *recordingDialer) Dial(_ context.Context, t remote.Target) (remote.Sessi
 	return recordingSession{target: &d.target, commands: &d.commands}, nil
 }
 
-func runRemote(t *testing.T, ctx *memContext, dialer *recordingDialer, args ...string) (string, error) {
+type memFile[T any] struct{ v T }
+
+func (m *memFile[T]) Load() (T, error) { return m.v, nil }
+
+func (m *memFile[T]) Update(_ context.Context, change func(*T)) (T, error) {
+	change(&m.v)
+	return m.v, nil
+}
+
+func runRemote(t *testing.T, servers *memFile[config.Remote], dialer *recordingDialer, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	root := NewRootCommand(Deps{Out: &out, Err: &out, Home: t.TempDir(), Context: ctx, Dialer: dialer})
+	root := NewRootCommand(Deps{Out: &out, Err: &out, Home: t.TempDir(), Context: &memContext{}, Dialer: dialer, RemoteFile: servers})
 	root.SetArgs(args)
 	err := root.Execute()
 	return out.String(), err
 }
 
-func knownServers() *memContext {
-	ctx := &memContext{}
-	ctx.c, _ = config.ForRegion("")
-	ctx.c.RecordRemoteServer(config.RemoteServer{Host: "203.0.113.10", User: "ubuntu", Role: "k3s server"})
-	ctx.c.RecordRemoteServer(config.RemoteServer{Host: "198.51.100.20", User: "admin", SSHKey: "/keys/lyon.pem", Role: "k3s server"})
-	ctx.c.RemoteServer = "203.0.113.10"
-	return ctx
+func knownServers() *memFile[config.Remote] {
+	servers := &memFile[config.Remote]{}
+	servers.v.Record(config.RemoteServer{Host: "203.0.113.10", User: "ubuntu", Role: "k3s server"})
+	servers.v.Record(config.RemoteServer{Host: "198.51.100.20", User: "admin", SSHKey: "/keys/lyon.pem", Role: "k3s server"})
+	servers.v.Current = "203.0.113.10"
+	return servers
 }
 
 func TestRemoteKubectlRunsOnTheCurrentServer(t *testing.T) {
@@ -78,19 +86,19 @@ func TestRemoteKubectlOnAnotherServerKeepsTheCurrentOne(t *testing.T) {
 	if dialer.target.Host != "198.51.100.20" || dialer.target.User != "admin" || dialer.target.KeyPath != "/keys/lyon.pem" {
 		t.Fatalf("target = %+v", dialer.target)
 	}
-	if ctx.c.RemoteServer != "203.0.113.10" {
-		t.Fatalf("current = %s", ctx.c.RemoteServer)
+	if ctx.v.Current != "203.0.113.10" {
+		t.Fatalf("current = %s", ctx.v.Current)
 	}
 }
 
 func TestRemoteCommandsWithoutACurrentServer(t *testing.T) {
 	dialer := &recordingDialer{}
-	_, err := runRemote(t, &memContext{}, dialer, "remote", "kubectl", "get", "node")
+	_, err := runRemote(t, &memFile[config.Remote]{}, dialer, "remote", "kubectl", "get", "node")
 	if err == nil || !strings.Contains(err.Error(), "rmia remote cluster init") || len(dialer.commands) != 0 {
 		t.Fatalf("no server: err = %v", err)
 	}
 	ctx := knownServers()
-	ctx.c.RemoteServer = ""
+	ctx.v.Current = ""
 	_, err = runRemote(t, ctx, dialer, "remote", "kubectl", "get", "node")
 	if err == nil || !strings.Contains(err.Error(), "rmia remote use <host>") || !strings.Contains(err.Error(), "198.51.100.20") {
 		t.Fatalf("no current server: err = %v", err)
@@ -109,8 +117,8 @@ func TestRemoteUseAndList(t *testing.T) {
 	if _, err := runRemote(t, ctx, &recordingDialer{}, "remote", "use", "198.51.100.20"); err != nil {
 		t.Fatal(err)
 	}
-	if known, _ := ctx.c.RemoteServerOf("198.51.100.20"); ctx.c.RemoteServer != "198.51.100.20" || known.SSHKey != "/keys/lyon.pem" || known.Role != "k3s server" {
-		t.Fatalf("current = %s, known = %+v", ctx.c.RemoteServer, known)
+	if known, _ := ctx.v.Of("198.51.100.20"); ctx.v.Current != "198.51.100.20" || known.SSHKey != "/keys/lyon.pem" || known.Role != "k3s server" {
+		t.Fatalf("current = %s, known = %+v", ctx.v.Current, known)
 	}
 	if _, err := runRemote(t, ctx, &recordingDialer{}, "remote", "use", "192.0.2.9", "--user", "root"); err != nil {
 		t.Fatal(err)

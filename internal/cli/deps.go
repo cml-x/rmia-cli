@@ -83,4 +83,28 @@ type Deps struct {
 	API           func() (PlatformAPI, error)
 	// Programs runs the tools of the addons; nil runs those of the machine.
 	Programs Programs
+	// RemoteFile and AddonFile keep the servers of rmia remote and the addons of this machine;
+	// nil keeps them in remote/servers.json and addons/addons.json of Home.
+	RemoteFile MachineFile[config.Remote]
+	AddonFile  MachineFile[config.Addons]
+}
+
+// MachineFile is a file of ~/.rmia that belongs to this machine, apart from config.json.
+type MachineFile[T any] interface {
+	Load() (T, error)
+	Update(ctx context.Context, change func(*T)) (T, error)
+}
+
+func (d Deps) remoteFile() MachineFile[config.Remote] {
+	if d.RemoteFile != nil {
+		return d.RemoteFile
+	}
+	return config.JSONFile[config.Remote]{Path: config.RemoteFilePath(d.Home)}
+}
+
+func (d Deps) addonFile() MachineFile[config.Addons] {
+	if d.AddonFile != nil {
+		return d.AddonFile
+	}
+	return config.JSONFile[config.Addons]{Path: config.AddonFilePath(d.Home)}
 }

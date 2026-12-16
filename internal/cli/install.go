@@ -42,7 +42,7 @@ Needs:    --host; --user the first time; SSH access with a key (--ssh-key, the k
           init, or the SSH agent), the host in known_hosts or --accept-new-host; a user other than
           root needs sudo without password.
 Writes:   k3s on the host; the kubeconfig in --kubeconfig-out, default ~/.rmia/clusters/<host>.yaml;
-          the server, as the current one, in ~/.rmia/config.json.
+          the server, as the current one, in ~/.rmia/remote/servers.json.
 Prints:   the path of the kubeconfig and the rmia cluster create command to run.
 Again:    safe; what is in place is kept.
 Next:     rmia cluster create, then rmia remote server add for more machines.`,
