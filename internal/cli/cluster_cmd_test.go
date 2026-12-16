@@ -42,9 +42,14 @@ func (noDialer) Dial(context.Context, remote.Target) (remote.Session, error) {
 
 func run(t *testing.T, registry *fakeRegistry, args ...string) (string, error) {
 	t.Helper()
+	return runIn(t, t.TempDir(), registry, args...)
+}
+
+func runIn(t *testing.T, home string, registry *fakeRegistry, args ...string) (string, error) {
+	t.Helper()
 	var out bytes.Buffer
 	root := NewRootCommand(Deps{
-		Out: &out, Err: &out, Home: t.TempDir(), Context: &memContext{},
+		Out: &out, Err: &out, Home: home, Context: &memContext{},
 		Dialer:   noDialer{},
 		Clusters: func() (ClusterRegistry, error) { return registry, nil },
 	})
@@ -63,7 +68,7 @@ func kubeconfigPath(t *testing.T) string {
 
 func TestCreateClusterForAnOrganization(t *testing.T) {
 	registry := &fakeRegistry{}
-	out, err := run(t, registry, "create", "cluster", "--name", "paris-1", "--org", "org-1",
+	out, err := run(t, registry, "cluster", "create", "--name", "paris-1", "--org", "org-1",
 		"--kubeconfig", kubeconfigPath(t), "--endpoint", "198.51.100.7")
 	if err != nil {
 		t.Fatal(err)
@@ -80,14 +85,14 @@ func TestCreateClusterForAnOrganization(t *testing.T) {
 }
 
 func TestCreateClusterNeedsAnOwner(t *testing.T) {
-	_, err := run(t, &fakeRegistry{}, "create", "cluster", "--name", "c", "--kubeconfig", kubeconfigPath(t))
+	_, err := run(t, &fakeRegistry{}, "cluster", "create", "--name", "c", "--kubeconfig", kubeconfigPath(t))
 	if err == nil || !strings.Contains(err.Error(), "rmia set-bu") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestCreateClusterTakesOneOwnerOnly(t *testing.T) {
-	_, err := run(t, &fakeRegistry{}, "create", "cluster", "--name", "c", "--org", "o", "--business-unit", "b", "--kubeconfig", kubeconfigPath(t))
+	_, err := run(t, &fakeRegistry{}, "cluster", "create", "--name", "c", "--org", "o", "--business-unit", "b", "--kubeconfig", kubeconfigPath(t))
 	if err == nil || !strings.Contains(err.Error(), "none of the others can be") {
 		t.Fatalf("err = %v", err)
 	}
@@ -95,8 +100,43 @@ func TestCreateClusterTakesOneOwnerOnly(t *testing.T) {
 
 func TestCreateClusterNeedsAnEndpointForALoopbackKubeconfig(t *testing.T) {
 	registry := &fakeRegistry{}
-	_, err := run(t, registry, "create", "cluster", "--name", "c", "--business-unit", "bu-1", "--kubeconfig", kubeconfigPath(t))
+	_, err := run(t, registry, "cluster", "create", "--name", "c", "--business-unit", "bu-1", "--kubeconfig", kubeconfigPath(t))
 	if err == nil || !strings.Contains(err.Error(), "--endpoint") || registry.got.Name != "" {
 		t.Fatalf("err = %v, request = %+v", err, registry.got)
+	}
+}
+
+func TestClusterDeleteAsksForConfirmation(t *testing.T) {
+	api := &fakeAPI{}
+	_, err := runWith(t, depsWith(inBusinessUnit(nil), api), "cluster", "delete", "paris-1")
+	if err == nil || !strings.Contains(err.Error(), "--yes") || len(api.calls) != 0 {
+		t.Fatalf("err = %v, calls = %v", err, api.calls)
+	}
+}
+
+func TestClusterDeleteRemovesTheCluster(t *testing.T) {
+	api := &fakeAPI{}
+	out, err := runWith(t, depsWith(inBusinessUnit(nil), api), "cluster", "delete", "paris-1", "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if call := api.last("DELETE"); call.path != "/cloud/v1/clusters/paris-1" {
+		t.Fatalf("calls = %v", api.calls)
+	}
+	if !strings.Contains(out, "Cluster paris-1 deleted") {
+		t.Fatalf("out = %s", out)
+	}
+}
+
+func TestClusterCreateTakesTheKubeconfigOnly(t *testing.T) {
+	registry := &fakeRegistry{}
+	if _, err := run(t, registry, "cluster", "create", "--name", "c", "--business-unit", "bu-1"); err == nil || !strings.Contains(err.Error(), "kubeconfig") {
+		t.Fatalf("without --kubeconfig: err = %v", err)
+	}
+	if _, err := run(t, registry, "cluster", "create", "--name", "c", "--business-unit", "bu-1", "--host", "203.0.113.10", "--user", "ubuntu"); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("--host: err = %v", err)
+	}
+	if registry.got.Name != "" {
+		t.Fatalf("registered: %+v", registry.got)
 	}
 }

@@ -13,9 +13,7 @@ func topCommands() []func(Deps) *cobra.Command {
 		newLoginCommand,
 		newLogoutCommand,
 		newWhoamiCommand,
-		newInstallCommand,
-		newCreateCommand,
-		newAddCommand,
+		newRemoteCommand,
 		newEnableCommand,
 		newDisableCommand,
 		newSetBUCommand,
@@ -75,13 +73,13 @@ environment of rmia set-env; --business-unit and --env change them for one comma
 Every list and status command takes -o json, which gives the answer of the platform as it is.
 
 Start with rmia config init --region <region> (the install script runs it), then rmia login.
-On an existing Kubernetes cluster, rmia create cluster --kubeconfig <file> is enough; on bare
-servers, rmia install k3s comes first.`,
+On an existing Kubernetes cluster, rmia cluster create --kubeconfig <file> is enough; on bare
+servers, rmia remote cluster init comes first.`,
 		Example: `  rmia login
   rmia set-bu payments
-  rmia create cluster --name existing-1 --kubeconfig ~/.kube/config
-  rmia install k3s --host 203.0.113.10 --user ubuntu
-  rmia create cluster --name paris-1 --host 203.0.113.10 --user ubuntu`,
+  rmia cluster create --name existing-1 --kubeconfig ~/.kube/config
+  rmia remote cluster init --host 203.0.113.10 --user ubuntu
+  rmia cluster create --name paris-1 --kubeconfig ~/.rmia/clusters/203.0.113.10.yaml`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       d.Version,

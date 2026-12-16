@@ -142,7 +142,7 @@ func TestJoinRefusesAServerWithoutK3s(t *testing.T) {
 	s := server()
 	s.rules[1] = [2]string{"/var/lib/rancher/k3s/server/node-token' ]", "no\n"}
 	_, err := join(t, s, agent())
-	if err == nil || !strings.Contains(err.Error(), "rmia install k3s") {
+	if err == nil || !strings.Contains(err.Error(), "rmia remote cluster init") {
 		t.Fatalf("err = %v", err)
 	}
 }

@@ -43,7 +43,7 @@ Next:     change the route if needed, then resource_create with kind integration
 
 // mcpTools are the commands an agent reaches through MCP, one tool each. Each of them acts
 // through the API of the platform and nothing else: the commands that reach a server over SSH
-// (install, create cluster, add node), those that read or write the files of a project on the
+// (rmia remote), those that read or write the files of a project on the
 // machine (project create is served without its files), and those that sign in or change the context of the machine stay out of it. So do
 // those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
@@ -282,7 +282,7 @@ share their tools: resource_status takes a kind, such as integration or stream-t
 that deletes or takes something down says so to the application, which can ask before the call.
 
 rmia login, set-bu and set-env are not served. Neither are the commands that reach a server
-over SSH (install, create cluster, add node) nor those that work on the files of a project on
+over SSH (rmia remote) nor those that work on the files of a project on
 the machine (project init, fetch, push; project_create makes the project without writing its
 files). rmia secret reveal, create and set are not
 served either: the values of a configuration do not pass through an agent.

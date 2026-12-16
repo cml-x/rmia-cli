@@ -13,18 +13,6 @@ import (
 	"github.com/cml-x/rmia-cli/internal/remote"
 )
 
-func newInstallCommand(d Deps) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "install",
-		Short: "Install k3s, or your side of a private link, on your servers",
-		Long:  "Installs on your servers, over SSH, what the platform needs there. See rmia install k3s and rmia install private-link.",
-		Example: `  rmia install k3s --host 203.0.113.10 --user ubuntu
-  rmia install private-link --file prod-erp-wireguard.conf --host 198.51.100.7 --user ubuntu`,
-	}
-	cmd.AddCommand(newInstallK3sCommand(d), newInstallPrivateLinkCommand(d))
-	return cmd
-}
-
 type installK3sFlags struct {
 	ssh                     sshFlags
 	version, channel        string
@@ -35,28 +23,34 @@ type installK3sFlags struct {
 	wait                    time.Duration
 }
 
-func newInstallK3sCommand(d Deps) *cobra.Command {
+func newRemoteClusterInitCommand(d Deps) *cobra.Command {
 	var f installK3sFlags
 	cmd := &cobra.Command{
-		Use:   "k3s",
+		Use:   "init",
 		Short: "Install a k3s server on a host over SSH, with the official k3s script",
 		Long: `Installs a k3s server on a host reached over SSH: checks the host, runs the official script
 of get.k3s.io (its sha256 is printed), writes /etc/rancher/k3s/config.yaml from the options,
 opens port 6443 to the hub only when ufw is active, and waits for the node to be ready.
 
-The kubeconfig it writes names the public address of the server, ready for rmia create cluster.
+The kubeconfig it writes names the public address of the server, ready for rmia cluster create.
 Traefik is left out unless --traefik: the gateways of the platform take ports 80 and 443.
 
-Needs:    SSH access to the host with a key (--ssh-key or the SSH agent), the host in known_hosts or --accept-new-host; a user other than root needs sudo without password.
-Writes:   k3s on the host; the kubeconfig in --kubeconfig-out, default ~/.rmia/clusters/<host>.yaml.
-Prints:   the path of the kubeconfig and the rmia create cluster command to run.
+The server is recorded on this machine, with its user and key, and becomes the current server:
+the next commands of rmia remote act on it without --host.
+
+Needs:    --host; --user the first time; SSH access with a key (--ssh-key, the key of rmia remote
+          init, or the SSH agent), the host in known_hosts or --accept-new-host; a user other than
+          root needs sudo without password.
+Writes:   k3s on the host; the kubeconfig in --kubeconfig-out, default ~/.rmia/clusters/<host>.yaml;
+          the server, as the current one, in ~/.rmia/config.json.
+Prints:   the path of the kubeconfig and the rmia cluster create command to run.
 Again:    safe; what is in place is kept.
-Next:     rmia create cluster, then rmia add node for more machines.`,
-		Example: `  rmia install k3s --host 203.0.113.10 --user ubuntu
-  rmia install k3s --host 203.0.113.10 --user ubuntu --k3s-version v1.33.1+k3s1 --hub-cidr 192.0.2.0/24`,
+Next:     rmia cluster create, then rmia remote server add for more machines.`,
+		Example: `  rmia remote cluster init --host 203.0.113.10 --user ubuntu
+  rmia remote cluster init --host 203.0.113.10 --user ubuntu --k3s-version v1.33.1+k3s1 --hub-cidr 192.0.2.0/24`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			target, err := f.ssh.target()
+			target, err := f.ssh.resolve(cmd, d)
 			if err != nil {
 				return err
 			}
@@ -99,14 +93,18 @@ Next:     rmia create cluster, then rmia add node for more machines.`,
 			if err := writePrivate(out, ready); err != nil {
 				return err
 			}
+			if err := f.ssh.record(cmd, d, "k3s server", true); err != nil {
+				return err
+			}
 			w := cmd.OutOrStdout()
 			fmt.Fprintf(w, "k3s is ready on %s. Kubeconfig: %s\n", target.Host, out)
-			fmt.Fprintf(w, "Register it with:\n  rmia create cluster --name %s --business-unit <id> --kubeconfig %s\n", name, out)
+			fmt.Fprintf(w, "%s is now the current server of rmia remote, such as: rmia remote kubectl get node\n", target.Host)
+			fmt.Fprintf(w, "Register it with:\n  rmia cluster create --name %s --business-unit <id> --kubeconfig %s\n", name, out)
 			return nil
 		},
 	}
 	fl := cmd.Flags()
-	f.ssh.bind(fl)
+	f.ssh.bind(fl, "address of the server to install, host or host:port")
 	fl.StringVar(&f.version, "k3s-version", "", "k3s version, such as v1.33.1+k3s1")
 	fl.StringVar(&f.channel, "channel", "", "k3s release channel, such as stable or latest")
 	fl.BoolVar(&f.traefik, "traefik", false, "keep the Traefik of k3s")
@@ -118,7 +116,7 @@ Next:     rmia create cluster, then rmia add node for more machines.`,
 	fl.StringVar(&f.kubeconfigOut, "kubeconfig-out", "", "where to write the kubeconfig (default ~/.rmia/clusters/<host>.yaml)")
 	fl.DurationVar(&f.wait, "wait", 5*time.Minute, "how long to wait for the node to be ready")
 	cmd.MarkFlagsMutuallyExclusive("k3s-version", "channel")
-	requireFlags(cmd, "host", "user")
+	requireFlags(cmd, "host")
 	return cmd
 }
 

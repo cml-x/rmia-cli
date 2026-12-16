@@ -4,7 +4,7 @@
 Platform under an organization and a business unit. It replaces, for clients, what the operations
 team does today with `vela cluster join` and the scripts of `onprime-infra/k3s-platform`.
 
-The skeleton (`login`, `logout`, `whoami`, `install k3s`, `create cluster`, `add node`, `enable`, `disable`, `install private-link`) is written; the rest of
+The skeleton (`login`, `logout`, `whoami`, `remote cluster init`, `cluster create`, `remote server add`, `enable`, `disable`, `remote private-link create`) is written; the rest of
 this page is still to build.
 
 ## Decisions taken
@@ -17,27 +17,28 @@ this page is still to build.
 | Labels of a cluster | Prefixed keys, `rmia.io/org` and `rmia.io/business-unit` |
 | Owner of a cluster | A business unit (`--business-unit`, its organization is deduced) or a whole organization (`--org` alone, every business unit of it sees the cluster). One of the two is required |
 | Reaching the client's API | Public address, port 6443 open to the hub only |
-| What `rmia install` installs | k3s and the client side of a private link, on the host |
+| What `rmia remote` installs | k3s and the client side of a private link, on the host |
 | Services of the platform | `rmia enable <addon>` and `rmia disable <addon>` add a cluster to an addon of the hub or remove it. `otel` first, other addons later |
 | Traefik | Option of the CLI |
-| `rmia add node` | Agents only |
+| `rmia remote server add` | Agents only |
 | Settings of an addon | Set by the platform when it sets the addon up; the CLI never sends any |
 | Shared clusters | `rmia.io/shared=true` offers a cluster of the platform to every business unit. The CLI cannot register one, and no business unit can change it |
 | Value of `rmia.io/org` | The id of the organization in the sign-in service, which never changes; its name goes in the annotation `rmia.io/org-name` |
-| `create cluster` and k3s | Separate commands. `create cluster` refuses a host without k3s and names the `rmia install k3s` command to run |
+| `cluster create` and k3s | Separate commands. `cluster create` takes the kubeconfig only and never reaches a server; `rmia remote cluster init` writes the kubeconfig it takes |
 | Release | GitHub releases with checksums, and an install script |
 
 ## Commands
 
 ```text
 rmia login | logout | whoami
-rmia install k3s           --host --user --ssh-key [--k3s-version | --channel] [--traefik] [--servicelb]
+rmia remote cluster init           --host --user --ssh-key [--k3s-version | --channel] [--traefik] [--servicelb]
                            [--tls-san] [--node-label] [--hub-cidr] [--kubeconfig-out]
-rmia install private-link  --host --user --ssh-key --file <environment>-<link>-wireguard.conf|-ipsec.conf
+rmia remote private-link create  --host --user --ssh-key --file <environment>-<link>-wireguard.conf|-ipsec.conf
                            [--psk-file] [--name]
-rmia create cluster        --name (--org | --business-unit) (--kubeconfig | --host --user --ssh-key)
+rmia cluster create        --name (--org | --business-unit) --kubeconfig [--endpoint]
+rmia cluster delete <name> --yes
                            [--provider] [--region] [--endpoint]
-rmia add node              --server-host --host --user --ssh-key [--node-label]
+rmia remote server add              --server-host --host --user --ssh-key [--node-label]
 rmia enable <addon>        --cluster (--org | --business-unit)
 rmia disable <addon>       --cluster (--org | --business-unit)
 
@@ -135,7 +136,7 @@ its message, so that the agent can correct its call.
 | An option some kinds lack says which kinds take it | `cluster` is for `stream-user` and `stream-topic`; given for another kind, the call is refused before the command runs |
 | `--routes` takes files as a name and a content | Written to a temporary folder for the time of the call, under the name given, which sets the language of the route |
 | `secret reveal`, `create` and `set` left out | The values of a configuration do not pass through an agent; it reads templates, lists, distributes and deletes |
-| `login`, `set-bu`, `set-env`, `install`, `create cluster`, `add node` left out | They open a browser, change the defaults of the machine or reach a server over SSH. A tool acts through the API of the platform and nothing else, which the hosted server needs: it has no machine of the user and no key to a server |
+| `login`, `set-bu`, `set-env`, `remote`, `cluster create` left out | They open a browser, change the defaults of the machine or reach a server over SSH. A tool acts through the API of the platform and nothing else, which the hosted server needs: it has no machine of the user and no key to a server |
 | `project init`, `fetch`, `push` left out | They read or write the files of a project on the machine |
 | `project_create` always with `--no-fetch`, without `--dir`, under a description of its own (`Entry.Always`, `Entry.Description`) | The project is made on the platform; its files are written nowhere, and the help of the command would promise a folder |
 | `route_init` always with `--print`, under a description of its own | The route comes back as text, which the agent gives to `resource_create` as `routes`; nothing is written on the machine |
@@ -225,7 +226,7 @@ of the CLI, its scopes and the API address. The route is public, since a native 
 no secret; its client id is `RMIA_CLI_CLIENT_ID` on the deployment of the platform app. The file
 holds no secret.
 
-`create cluster`, `enable` and `disable` act in the business unit of the file. `--business-unit`
+`cluster create`, `enable` and `disable` act in the business unit of the file. `--business-unit`
 or `--org` replace it for one command. Signing in to another organization drops the business unit,
 and `config init` keeps the organization and business unit only when the platform stays the same.
 
@@ -259,7 +260,7 @@ together. `internal/filestore` keeps `~/.rmia` sound:
 The tests run these cases in real processes: 12 writing one file under its lock while another
 reads it, and 10 renewing an expired session, 4 calls each.
 
-### rmia install k3s
+### rmia remote cluster init
 
 1. Checks the host (OS, CPU, memory, free disk), as `install.sh` does.
 2. Downloads `https://get.k3s.io` to the host, prints its sha256, runs it with
@@ -282,7 +283,7 @@ argument `clusters`). `rmia enable otel --cluster paris-1` adds the cluster to t
 `rmia disable` removes it; neither turns the addon on or off for the other clusters.
 
 The CLI calls `POST /cloud/v1/clusters/<cluster>/addons/<addon>/enable` (or `disable`) of the
-environment service, with the business unit or the organization as for `create cluster`. The
+environment service, with the business unit or the organization as for `cluster create`. The
 service:
 
 1. finds the addon in its catalog (`src/constants/cluster-addons.js`, `otel` → `otel-collector`).
@@ -299,7 +300,7 @@ telemetry of every client would land in the same place. Sending each organizatio
 its own OpenObserve organization needs the addon to take settings per cluster, which is still to
 decide.
 
-### rmia install private-link
+### rmia remote private-link create
 
 Installs the client side of a private link from the file the console gives (**Download the file**,
 written by `environments-manager/app/lib/private-link-setup.ts`). The file names the link and its
@@ -331,16 +332,15 @@ error, since the environment connects once the console has the answers.
 The host here is the end of the tunnel. Reaching other machines of the client's network through it
 (IP forwarding, routes) is left to the client's network team.
 
-### rmia create cluster
+### rmia cluster create
 
 The command follows `vela cluster join` without running it. The join stays on the hub, where VelaUX
 does it (`joinClusterByKubeConfigString`).
 
-1. Reads the kubeconfig (`--kubeconfig`, or `/etc/rancher/k3s/k3s.yaml` over SSH), replaces
-   `127.0.0.1` with the public address (`--endpoint`, default the host), renames the context, and
+1. Reads the kubeconfig (`--kubeconfig`), replaces `127.0.0.1` with the public address
+   (`--endpoint`), renames the context, and
    validates it as `LoadKubeClusterConfigFromFile` does (one cluster, one user). The CLI does not
    try the server: port 6443 is open to the hub only, so the hub's join is the test.
-   A host without k3s is refused, with the `rmia install k3s` command to run.
 2. Calls `POST /cloud/v1/clusters` of the environment service with the body
    `{ name, provider, region, kubeConfig, org }`, and the header `x-business-unit-id` when
    `--business-unit` is given.
@@ -353,7 +353,7 @@ The labels are set by the backend from what it has checked. `--org` and `--busin
 among the user's memberships; they are never trusted as given. A business unit sees its own
 clusters, those of its organization and the shared ones.
 
-### rmia add node
+### rmia remote server add
 
 The command follows `add-node.sh` and the k3s documentation (requirements, network options,
 configuration) in seven steps.
@@ -394,10 +394,10 @@ their IP, which `node-external-ip` requires.
 ## Order of work
 
 1. Backend: labels and body schema of `POST /clusters`, listing on the new keys, relabelling.
-2. CLI skeleton, `login`, `install k3s`, `create cluster`, tested on a k3s in a VM.
-3. `add node` (done).
+2. CLI skeleton, `login`, `remote cluster init`, `cluster create`, tested on a k3s in a VM.
+3. `remote server add` (done).
 4. `enable` and `disable` (done), then settings per cluster in the otel-collector addon.
-5. `install private-link` (done).
+5. `remote private-link create` (done).
 
 ## Release
 

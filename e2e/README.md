@@ -1,8 +1,8 @@
 # End-to-end tests of rmia
 
 Level 1 tests what the CLI does on servers over SSH, without the platform: the context file,
-`install k3s`, `add node` and `install private-link`. Level 2, which joins a cluster to the platform
-(`login`, `set-bu`, `create cluster`, `enable`), needs public machines the hub can reach on port
+`remote cluster init`, `remote server add` and `remote private-link create`. Level 2, which joins a cluster to the platform
+(`login`, `set-bu`, `cluster create`, `enable`), needs public machines the hub can reach on port
 6443 and is not here yet.
 
 ## The bench

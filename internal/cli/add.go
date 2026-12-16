@@ -8,20 +8,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/cml-x/rmia-cli/internal/config"
 	"github.com/cml-x/rmia-cli/internal/k3s"
 	"github.com/cml-x/rmia-cli/internal/remote"
 )
-
-func newAddCommand(d Deps) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "add",
-		Short:   "Add machines to your clusters",
-		Long:    "Adds machines to a cluster installed with rmia install k3s. See rmia add node.",
-		Example: "  rmia add node --server-host 203.0.113.10 --host 203.0.113.11 --user ubuntu",
-	}
-	cmd.AddCommand(newAddNodeCommand(d))
-	return cmd
-}
 
 type addNodeFlags struct {
 	ssh        sshFlags
@@ -30,32 +20,56 @@ type addNodeFlags struct {
 	wait       time.Duration
 }
 
-func newAddNodeCommand(d Deps) *cobra.Command {
+func newRemoteServerAddCommand(d Deps) *cobra.Command {
 	var f addNodeFlags
 	cmd := &cobra.Command{
-		Use:   "node",
+		Use:   "add",
 		Short: "Add a host to the k3s cluster of a server, as an agent",
-		Long: `Adds a host to the cluster of a k3s server installed with rmia install k3s. Both are
-reached over SSH with the same user and key.
+		Long: `Adds a host (--host) to the cluster of a k3s server installed with rmia remote cluster init:
+--server-host, or the current server of rmia remote use. Each is reached with the user and key
+recorded for it; a host rmia does not know yet takes --user and --ssh-key, else those of the server.
 
 The two hosts are taken to have public addresses only: each lets the other into the ports k3s
 needs, and the traffic between their pods runs over WireGuard. Turning WireGuard on restarts k3s
 on the server once. The agent gets the k3s version of the server.
 
-Needs:    a server installed with rmia install k3s; SSH access to the host with a key (--ssh-key or the SSH agent), the host in known_hosts or --accept-new-host, the same user and key for both hosts.
-Writes:   k3s as an agent on --host; firewall rules on both hosts.
+Needs:    a server installed with rmia remote cluster init; --host; SSH access to both with a key,
+          the hosts in known_hosts or --accept-new-host.
+Writes:   k3s as an agent on --host; firewall rules on both hosts; the host in ~/.rmia/config.json.
 Prints:   the name of the node once it is ready.
 Again:    safe; a node already in the cluster is kept.`,
-		Example: `  rmia add node --server-host 203.0.113.10 --host 203.0.113.11 --user ubuntu
-  rmia add node --server-host 203.0.113.10 --host 203.0.113.12 --user ubuntu --node-label zone=b`,
+		Example: `  rmia remote server add --host 203.0.113.11
+  rmia remote server add --server-host 203.0.113.10 --host 203.0.113.12 --user ubuntu --node-label zone=b`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			agentTarget, err := f.ssh.target()
+			c, err := d.Context.Load()
 			if err != nil {
 				return err
 			}
-			serverTarget := agentTarget
-			serverTarget.Host = f.serverHost
+			srv := sshFlags{host: f.serverHost, knownHosts: f.ssh.knownHosts, acceptNewHost: f.ssh.acceptNewHost}
+			if srv.host == "" {
+				if c.RemoteServer == "" {
+					return noCurrentServer(c)
+				}
+				srv.host = c.RemoteServer
+			}
+			if known, ok := c.RemoteServerOf(srv.host); ok {
+				srv.fill(known)
+			}
+			srv.fill(config.RemoteServer{User: f.ssh.user, SSHKey: f.ssh.key})
+			if known, ok := c.RemoteServerOf(f.ssh.host); ok {
+				f.ssh.fill(known)
+			}
+			f.ssh.fill(config.RemoteServer{User: srv.user, SSHKey: srv.key})
+			serverTarget, err := srv.target(d.Home)
+			if err != nil {
+				return err
+			}
+			agentTarget, err := f.ssh.target(d.Home)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.ErrOrStderr(), "On %s@%s, into the cluster of %s@%s\n", agentTarget.User, agentTarget.Host, serverTarget.User, serverTarget.Host)
 
 			serverAddress, err := publicAddress(cmd.Context(), serverTarget.Hostname())
 			if err != nil {
@@ -91,16 +105,19 @@ Again:    safe; a node already in the cluster is kept.`,
 			if err != nil {
 				return err
 			}
+			if err := f.ssh.record(cmd, d, "k3s agent of "+serverTarget.Host, false); err != nil {
+				return err
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Node %s (%s) is ready in the cluster of %s\n", node, agentTarget.Host, serverTarget.Host)
 			return nil
 		},
 	}
 	fl := cmd.Flags()
-	f.ssh.bind(fl)
-	fl.StringVar(&f.serverHost, "server-host", "", "address of the k3s server, host or host:port")
+	f.ssh.bind(fl, "address of the server to add, host or host:port")
+	fl.StringVar(&f.serverHost, "server-host", "", "address of the k3s server (default the current server of rmia remote use)")
 	fl.StringSliceVar(&f.nodeLabels, "node-label", nil, "label of the new node, key=value")
 	fl.DurationVar(&f.wait, "wait", 5*time.Minute, "how long to wait for each node to be ready")
-	requireFlags(cmd, "server-host", "host", "user")
+	requireFlags(cmd, "host")
 	return cmd
 }
 

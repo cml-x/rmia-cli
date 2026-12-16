@@ -100,7 +100,7 @@ agreement, even when the request seems to imply it:
 
 ## Commands that reach servers
 
-`rmia install k3s`, `rmia install private-link` and `rmia add node` change a host over SSH. Run
+`rmia remote cluster init`, `rmia remote private-link create` and `rmia remote server add` change a host over SSH. Run
 them only on a host the user named in this conversation. A host absent from `known_hosts` is
 refused: give the key to the user to check, and do not add `--accept-new-host` on your own.
 

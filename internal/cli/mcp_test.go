@@ -200,7 +200,7 @@ func TestMCPKeepsTheValuesOfConfigurationsOutOfReach(t *testing.T) {
 		case "secret_reveal", "secret_create", "secret_set", "login", "set_bu", "set_env":
 			t.Errorf("%s is served", tool.Name)
 		}
-		for _, prefix := range []string{"install", "create_", "add_", "private_link", "project_init", "project_fetch", "project_push"} {
+		for _, prefix := range []string{"remote", "install", "create_", "add_", "private_link", "project_init", "project_fetch", "project_push"} {
 			if strings.HasPrefix(tool.Name, prefix) {
 				t.Errorf("%s is served, and does not act through the API of the platform alone", tool.Name)
 			}

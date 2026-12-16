@@ -85,7 +85,7 @@ func newLinkCommand(d Deps) *cobra.Command {
 		Long: `A private link joins an environment to a remote network, over WireGuard or IPsec, so that
 integrations reach applications of that network and the other way round. The environment opens
 the tunnel. These commands do what the Private links page of the console does; the remote side
-is installed with rmia install private-link, from the file of rmia link file.
+is installed with rmia remote private-link create, from the file of rmia link file.
 
 The order: create, apply, get the file, install the remote side, give back what the remote
 side answered (link set), apply again, follow the status until Connected.`,
@@ -215,7 +215,7 @@ func newLinkSetCommand(d Deps) *cobra.Command {
 		Short: "Give a link what the remote side answered, or change its settings",
 		Long: `Merges settings into those of a link, as its form in the console: above all what the remote
 side gives back once installed, its entry point and, for WireGuard, its public key (printed
-by rmia install private-link). The change takes effect once the link is applied.
+by rmia remote private-link create). The change takes effect once the link is applied.
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   the settings of the link in the platform.
@@ -355,7 +355,7 @@ Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   the file in --out, or nothing without it.
 Prints:   the file, or where it was written.
 Again:    safe.
-Next:     rmia install private-link --file <file> --host <host> --user <user>.`,
+Next:     rmia remote private-link create --file <file> --host <host> --user <user>.`,
 		Example: `  rmia link file erp
   rmia link file erp --out prod-erp-wireguard.conf`,
 		Args: cobra.ExactArgs(1),
@@ -375,7 +375,7 @@ Next:     rmia install private-link --file <file> --host <host> --user <user>.`,
 			if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "File %s written in %s. Install it with: rmia install private-link --file %s --host <host> --user <user>\n", filename, file, file)
+			fmt.Fprintf(cmd.OutOrStdout(), "File %s written in %s. Install it with: rmia remote private-link create --file %s --host <host> --user <user>\n", filename, file, file)
 			return nil
 		},
 	}

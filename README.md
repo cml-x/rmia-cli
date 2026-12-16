@@ -31,9 +31,11 @@ user; a terminal opened afterwards finds it.
 ```sh
 rmia login
 rmia set-bu payments
-rmia install k3s --host 198.51.100.7 --user ubuntu --ssh-key ~/.ssh/id_ed25519 --hub-cidr 203.0.113.10/32
-rmia create cluster --name paris-1 --kubeconfig ~/.rmia/clusters/198.51.100.7.yaml
-rmia add node --server-host 198.51.100.7 --host 198.51.100.8 --user ubuntu --ssh-key ~/.ssh/id_ed25519
+rmia remote init
+rmia remote cluster init --host 198.51.100.7 --user ubuntu --hub-cidr 203.0.113.10/32
+rmia remote kubectl get node
+rmia cluster create --name paris-1 --kubeconfig ~/.rmia/clusters/198.51.100.7.yaml
+rmia remote server add --host 198.51.100.8
 rmia enable otel --cluster paris-1
 ```
 
@@ -44,11 +46,15 @@ rmia enable otel --cluster paris-1
 | `rmia bu list`, `rmia bu create <name>` | List the business units of your organization (the current one marked `*`); create one, its name in capitals, 12 characters at most, made current with `--use` or when none is |
 | `rmia logout`, `rmia whoami` | Forget the session; print the user, the region, the organization and the business unit |
 | `rmia config init`, `rmia config show` | Write the region (the install script does it), print `~/.rmia/config.json` |
-| `rmia install k3s` | Checks the host, writes `/etc/rancher/k3s/config.yaml`, runs the official k3s script, allows the hub on port 6443 with ufw, waits for the node and writes a kubeconfig on the public address |
-| `rmia install private-link` | Installs your side of a private link from the file the console gives, WireGuard (key made and kept on the host) or IPsec (`--psk-file` for the shared key), and prints what to enter in the link |
-| `rmia add node` | Joins a host to the cluster of a k3s server as an agent, at the server's version, over WireGuard; opens the ports k3s needs between the two |
+| `rmia remote init` | Makes the SSH key of rmia in `~/.rmia/ssh/id_ed25519` when there is none, and prints its public key to add to `authorized_keys` on your servers. Every `rmia remote` command uses it when `--ssh-key` is not given |
+| `rmia remote cluster init` | Checks the host, writes `/etc/rancher/k3s/config.yaml`, runs the official k3s script, allows the hub on port 6443 with ufw, waits for the node and writes a kubeconfig on the public address |
+| `rmia remote kubectl <arguments>` | Runs `sudo k3s kubectl` with these arguments on the current server, or on the one of `--host` given first, over SSH, and prints what it prints: `rmia remote kubectl get node`. Commands that wait for input (`exec -it`, `edit`, `logs -f`) do not work, and a file of `-f` is read on the server |
+| `rmia remote use <host>`, `rmia remote list` | Choose the current server, the one the `rmia remote` commands act on without `--host`; list the servers recorded on this machine with their user and key, the current one marked `*`. `remote cluster init` makes the server it installs current; `--user` and `--ssh-key` are needed once per server |
+| `rmia remote private-link create` | Installs your side of a private link from the file the console gives, WireGuard (key made and kept on the host) or IPsec (`--psk-file` for the shared key), and prints what to enter in the link |
+| `rmia remote server add` | Joins a host to the cluster of a k3s server as an agent, at the server's version, over WireGuard; opens the ports k3s needs between the two |
 | `rmia enable <addon>`, `rmia disable <addon>` | Add the cluster to an addon the platform has set up, such as `otel`, or remove it. The platform gives the settings and keeps the list of addons |
-| `rmia create cluster` | Registers the cluster for the business unit of `set-bu`, or of `--business-unit`, or for the whole organization with `--org`. The kubeconfig comes from `--kubeconfig` or from the host over SSH |
+| `rmia cluster create` | Registers the cluster for the business unit of `set-bu`, or of `--business-unit`, or for the whole organization with `--org`. The kubeconfig is given with `--kubeconfig`, such as the one `rmia remote cluster init` wrote; nothing reaches the servers |
+| `rmia cluster delete` | Removes a cluster from the platform, with `--yes`; nothing is removed on the servers. Delete its targets first |
 | `rmia set-env [<environment>]`, `rmia switch-env` | Records the environment the next commands act in; without one, a list to choose from. `--env` changes it for one command |
 | `rmia cluster`, `rmia target`, `rmia env` | List the clusters, create and delete targets and environments, read the state of an environment |
 | `rmia service`, `rmia link`, `rmia policy`, `rmia log` | Activate, apply, follow, recycle and delete the parts of an environment, as its pages in the console |
@@ -103,7 +109,7 @@ as `integration` or `stream-topic`. A tool that deletes or undeploys is marked a
 that the application can ask first.
 
 Every tool acts through the API of the platform and nothing else. Signing in, the context of the
-machine, the commands over SSH (`install`, `create cluster`, `add node`) and those that work on
+machine, the commands over SSH (`rmia remote`) and those that work on
 the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
 `project_create` makes the project without writing its files, and `route_init` gives the text of a route
 without writing it. `bu_list` gives the business units and `bu_create` makes one, on both servers. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not

@@ -14,7 +14,7 @@ import (
 
 const (
 	nodeTokenPath = "/var/lib/rancher/k3s/server/node-token"
-	// A drop-in of the server's configuration, apart from the config.yaml that install k3s writes.
+	// A drop-in of the server's configuration, apart from the config.yaml that rmia remote cluster init writes.
 	nodesConfigPath = "/etc/rancher/k3s/config.yaml.d/10-nodes.yaml"
 )
 
@@ -111,7 +111,7 @@ func (j Joiner) serverVersion(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !installed {
-		return "", fmt.Errorf("no k3s server on this host: run rmia install k3s on it first")
+		return "", fmt.Errorf("no k3s server on this host: run rmia remote cluster init on it first")
 	}
 	out, err := j.Server.Run(ctx, "k3s --version | head -n 1", nil)
 	if err != nil {

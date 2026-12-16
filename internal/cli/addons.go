@@ -32,7 +32,7 @@ func newAddonCommand(d Deps, enabled bool) *cobra.Command {
 The platform sets up each addon once; this command only adds your cluster to it, or removes it.
 The settings of the addon, such as where the telemetry goes, are given by the platform.
 
-Needs:    rmia login; the cluster registered (rmia create cluster); a business unit (rmia set-bu,
+Needs:    rmia login; the cluster registered (rmia cluster create); a business unit (rmia set-bu,
           --business-unit) or --org, the one the cluster serves.
 Writes:   the list of clusters of the addon in the platform; nothing on the cluster itself.
 Prints:   the new state of the addon for the cluster, or that it already was in it.

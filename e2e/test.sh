@@ -48,7 +48,7 @@ step_config_region() {
 }
 
 step_install_k3s() {
-  check "install k3s on the server" cli install k3s --host "$SERVER_IP" $SSH --hub-cidr "$SUBNET" --node-label rmia.io/test=e2e
+  check "install k3s on the server" cli remote cluster init --host "$SERVER_IP" $SSH --hub-cidr "$SUBNET" --node-label rmia.io/test=e2e
   check "the kubeconfig is written, pointing at the public address" \
     "docker exec $CLIENT grep -q 'server: https://$SERVER_IP:6443' /root/.rmia/clusters/$SERVER_IP.yaml"
   check "k3s runs" "on $SERVER systemctl is-active k3s"
@@ -61,13 +61,13 @@ step_install_k3s() {
 step_install_k3s_again() {
   local before
   before=$(on "$SERVER" 'systemctl show k3s -p ActiveEnterTimestamp')
-  check "a second run succeeds" cli install k3s --host "$SERVER_IP" $SSH --hub-cidr "$SUBNET" --node-label rmia.io/test=e2e
+  check "a second run succeeds" cli remote cluster init --host "$SERVER_IP" $SSH --hub-cidr "$SUBNET" --node-label rmia.io/test=e2e
   check "the node is still Ready" "on $SERVER 'k3s kubectl get nodes --no-headers' | grep -q ' Ready'"
   echo "k3s started at, before: $before; after: $(on "$SERVER" 'systemctl show k3s -p ActiveEnterTimestamp')" >>"$STEP_LOG"
 }
 
 step_add_node() {
-  check "add the agent to the server's cluster" cli add node --host "$AGENT_IP" --server-host "$SERVER_IP" $SSH --node-label rmia.io/role=worker
+  check "add the agent to the server's cluster" cli remote server add --host "$AGENT_IP" --server-host "$SERVER_IP" $SSH --node-label rmia.io/role=worker
   check "the agent runs" "on $AGENT systemctl is-active k3s-agent"
   check "two nodes are Ready" "[ \$(on $SERVER 'k3s kubectl get nodes --no-headers' | tee -a $STEP_LOG | grep -c ' Ready') -eq 2 ]"
   check "flannel runs over WireGuard" "on $SERVER grep -q wireguard-native /etc/rancher/k3s/config.yaml.d/10-nodes.yaml"
@@ -77,7 +77,7 @@ step_add_node() {
 }
 
 step_add_node_again() {
-  check "a second run succeeds" cli add node --host "$AGENT_IP" --server-host "$SERVER_IP" $SSH --node-label rmia.io/role=worker
+  check "a second run succeeds" cli remote server add --host "$AGENT_IP" --server-host "$SERVER_IP" $SSH --node-label rmia.io/role=worker
   check "two nodes are still Ready" "[ \$(on $SERVER 'k3s kubectl get nodes --no-headers' | grep -c ' Ready') -eq 2 ]"
 }
 
@@ -91,7 +91,7 @@ step_pods_across_nodes() {
 }
 
 step_private_link_wireguard() {
-  check "install the WireGuard side of the link erp" cli install private-link --host "$EDGE_IP" $SSH --file /root/fixtures/prod-erp-wireguard.conf
+  check "install the WireGuard side of the link erp" cli remote private-link create --host "$EDGE_IP" $SSH --file /root/fixtures/prod-erp-wireguard.conf
   check "the private key stays on the host" "on $EDGE test -s /etc/wireguard/erp.key"
   check "the key is in the configuration" "on $EDGE \"grep -Eq '^PrivateKey = [A-Za-z0-9+/]{43}=$' /etc/wireguard/erp.conf\""
   check "wg-quick@erp is enabled and active" "on $EDGE 'systemctl is-enabled wg-quick@erp && systemctl is-active wg-quick@erp'"
@@ -100,13 +100,13 @@ step_private_link_wireguard() {
 }
 
 step_private_link_wireguard_again() {
-  check "a second run succeeds" cli install private-link --host "$EDGE_IP" $SSH --file /root/fixtures/prod-erp-wireguard.conf
+  check "a second run succeeds" cli remote private-link create --host "$EDGE_IP" $SSH --file /root/fixtures/prod-erp-wireguard.conf
   check "the public key did not change" "[ -s $RUN/.erp-public-key ] && [ \"\$(on $EDGE wg show erp public-key)\" = \"\$(cat $RUN/.erp-public-key)\" ]"
 }
 
 step_private_link_ipsec() {
   check "install the IPsec side of the link billing" \
-    cli install private-link --host "$SERVER_IP" $SSH --file /root/fixtures/prod-billing-ipsec.conf --psk-file /root/fixtures/psk.txt
+    cli remote private-link create --host "$SERVER_IP" $SSH --file /root/fixtures/prod-billing-ipsec.conf --psk-file /root/fixtures/psk.txt
   check "the file is readable by root only" "[ \"\$(on $SERVER stat -c %a /etc/swanctl/conf.d/billing.conf)\" = 600 ]"
   check "the shared key is in base64 form" "on $SERVER grep -q 'secret = 0s' /etc/swanctl/conf.d/billing.conf"
   check "the connection is loaded" "on $SERVER swanctl --list-conns | tee -a $STEP_LOG | grep -q billing"
@@ -114,7 +114,7 @@ step_private_link_ipsec() {
 
 step_private_link_unfilled() {
   check "a file with values left to fill is refused" \
-    "! docker exec $CLIENT rmia install private-link --host $SERVER_IP $SSH --file /root/fixtures/prod-crm-ipsec-unfilled.conf --psk-file /root/fixtures/psk.txt >>$STEP_LOG 2>&1"
+    "! docker exec $CLIENT rmia remote private-link create --host $SERVER_IP $SSH --file /root/fixtures/prod-crm-ipsec-unfilled.conf --psk-file /root/fixtures/psk.txt >>$STEP_LOG 2>&1"
   check "the refusal names what is missing" "grep -q 'identity of the remote side' $STEP_LOG"
   check "nothing was installed" "! on $SERVER test -e /etc/swanctl/conf.d/crm.conf"
 }
