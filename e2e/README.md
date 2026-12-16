@@ -35,6 +35,13 @@ From the root of the repository, in Git Bash or any POSIX shell:
 `setup.sh` can run again after a change to the code. It rebuilds the binary and copies it to the
 client, and keeps the servers as they are. Run `clean.sh` first to start from blank servers.
 
+## The addon camel
+
+`./e2e/addon-camel.sh [rmia binary]` runs on the workstation itself, not on the bench: `rmia addon
+enable camel`, then `rmia init`, `run`, `ps`, `get`, `stop` through rmia, and `rmia addon disable
+camel`. It needs Java 21 or later and installs the Camel CLI if it is not there. Its context is a
+folder of its own (`RMIA_HOME`), so the one of the user does not change.
+
 ## Results
 
 Each run writes `e2e/results/<date>_<time>/`, with one log per step (the commands, their output and
