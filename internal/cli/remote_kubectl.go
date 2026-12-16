@@ -13,17 +13,20 @@ import (
 )
 
 func newRemoteKubectlCommand(d Deps) *cobra.Command {
-	return &cobra.Command{
-		Use:   "kubectl [--host <host>] <arguments of kubectl>",
+	var ssh sshFlags
+	cmd := &cobra.Command{
+		Use:   "kubectl <arguments of kubectl>",
 		Short: "Run kubectl on a k3s server, over SSH",
 		Long: `Runs sudo k3s kubectl with the arguments given on the current server of rmia remote use, or on
-the one of --host, given before the arguments of kubectl. It prints what kubectl prints. The API
-of the cluster is open to the hub only, so kubectl runs on the server itself, which knows its
-cluster: no kubeconfig is needed on this machine.
+the one of --host. It prints what kubectl prints. The API of the cluster is open to the hub only,
+so kubectl runs on the server itself, which knows its cluster: no kubeconfig is needed on this
+machine.
 
-Every argument after the command goes to kubectl as it is. A command that waits for input or
-follows a stream (exec -it, edit, logs -f) does not work here, and a file given with -f is read
-on the server.
+The options of rmia (--host, --user, --ssh-key) come before the arguments of kubectl; from the
+first argument on, everything goes to kubectl as it is. A single argument that holds spaces, such
+as "get pod -n kube-system", is split into words, quotes kept together. A command that waits for
+input or follows a stream (exec -it, edit, logs -f) does not work here, and a file given with -f
+is read on the server.
 
 Needs:    a current server (rmia remote use) or --host; SSH access to it with a key.
 Writes:   what the kubectl command writes on the cluster.
@@ -31,17 +34,14 @@ Prints:   the server it acts on, on the error output, then what kubectl prints.`
 		Example: `  rmia remote kubectl get node
   rmia remote kubectl get configmap -n kube-system
   rmia remote kubectl --host 198.51.100.20 get pod -A`,
-		DisableFlagParsing: true,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 || (len(args) == 1 && (args[0] == "-h" || args[0] == "--help")) {
-				return cmd.Help()
-			}
-			var ssh sshFlags
-			switch {
-			case args[0] == "--host" && len(args) > 1:
-				ssh.host, args = args[1], args[2:]
-			case strings.HasPrefix(args[0], "--host="):
-				ssh.host, args = strings.TrimPrefix(args[0], "--host="), args[1:]
+			if len(args) == 1 {
+				words, err := splitWords(args[0])
+				if err != nil {
+					return err
+				}
+				args = words
 			}
 			if len(args) == 0 {
 				return errors.New("give the arguments of kubectl, such as: rmia remote kubectl get node")
@@ -64,6 +64,44 @@ Prints:   the server it acts on, on the error output, then what kubectl prints.`
 			return err
 		},
 	}
+	fl := cmd.Flags()
+	fl.SetInterspersed(false)
+	ssh.bind(fl, hostDefaultCurrent)
+	return cmd
+}
+
+// splitWords splits a command line into words as a shell does for plain words and quotes.
+func splitWords(line string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	var quote rune
+	inWord := false
+	for _, r := range line {
+		switch {
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			word.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote, inWord = r, true
+		case r == ' ' || r == '\t' || r == '\n':
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("a quote is not closed in %s", line)
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, nil
 }
 
 func newRemoteUseCommand(d Deps) *cobra.Command {

@@ -41,10 +41,11 @@ Needs:    nothing.
 Writes:   nothing.
 Next:     change the route if needed, then resource_create with kind integration and routes, a file named as file with this text, and apply true.`
 
-// mcpTools are the commands an agent reaches through MCP, one tool each. Each of them acts
-// through the API of the platform and nothing else: the commands that reach a server over SSH
-// (rmia remote), those that read or write the files of a project on the
-// machine (project create is served without its files), and those that sign in or change the context of the machine stay out of it. So do
+// mcpTools are the commands an agent reaches through MCP, one tool each, on rmia mcp serve and on
+// the hosted server. Each of them acts through the API of the platform and nothing else: the
+// commands that reach a server over SSH or read a file of the machine (mcpLocalTools), those that
+// read or write the files of a project on the machine (project create is served without its
+// files), and those that sign in or change the context of the machine stay out of it. So do
 // those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
 	{Command: "whoami"},
@@ -52,6 +53,7 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "bu create", Kind: mcpserver.Write, Without: []string{"use"},
 		Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the business unit, 12 characters at most, written in capitals"})},
 	{Command: "cluster list"},
+	{Command: "cluster delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the cluster, as cluster_list gives it"})},
 	{Command: "target list"},
 	{Command: "target create", Kind: mcpserver.Write},
 	{Command: "target delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "target", Description: "the target, by its name or its alias, as target_list gives it"})},
@@ -108,6 +110,24 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "secret distribute", Kind: mcpserver.Write, Args: mcpArgs(mcpSecret)},
 	{Command: "secret undistribute", Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
 	{Command: "secret delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
+}
+
+// mcpLocalTools are served by rmia mcp serve only, never by the hosted server: they reach the
+// servers of the user over SSH, or read a file of the machine. --accept-new-host stays out: the
+// key of a new server is checked by a person, in a terminal. rmia remote use changes the context
+// of the machine and stays out too; the tools take host instead.
+var mcpLocalTools = []mcpserver.Entry{
+	{Command: "cluster create", Kind: mcpserver.Write},
+	{Command: "remote init", Kind: mcpserver.Write},
+	{Command: "remote list"},
+	{Command: "remote cluster init", Kind: mcpserver.Write, Without: []string{"accept-new-host"}},
+	{Command: "remote server add", Kind: mcpserver.Write, Without: []string{"accept-new-host"}},
+	{Command: "remote private-link create", Kind: mcpserver.Write, Without: []string{"accept-new-host"}},
+	{Command: "remote kubectl", Kind: mcpserver.Destructive, Without: []string{"accept-new-host"},
+		Args: mcpArgs(mcpserver.Arg{Name: "arguments", Description: "the arguments of kubectl in one line, such as get pod -n kube-system"}),
+		Description: `Runs kubectl on a k3s server of the user, over SSH: sudo k3s kubectl with the arguments given, on the server of host or on the current server of rmia remote. It answers what kubectl prints. It can change or delete what runs on the cluster: ask the user before a command that is not a read (get, describe, logs, top, version, api-resources). A command that waits for input or follows a stream (exec -it, edit, logs -f) does not work, and a file of -f is read on the server.
+
+Needs:    a current server (rmia remote list marks it) or host; SSH access with a key.`},
 }
 
 // The objects deployed in an environment share their commands: one tool serves a command for
@@ -246,12 +266,12 @@ func commandsFor(d Deps) mcpserver.Root {
 	}
 }
 
-// NewMCPServer builds the MCP server of rmia over the collaborators given: those of the machine
-// for rmia mcp serve, those of one caller for the hosted server.
+// NewMCPServer builds the MCP server of rmia mcp serve over the collaborators of the machine,
+// with the tools that reach its servers over SSH.
 func NewMCPServer(d Deps, instructions string) (*mcp.Server, error) {
 	// The input is the protocol: nobody is there to answer a question.
 	d.Prompt = nil
-	return mcpserver.New(d.Version, instructions, commandsFor(d), mcpTools, mcpFamilies())
+	return mcpserver.New(d.Version, instructions, commandsFor(d), append(append([]mcpserver.Entry{}, mcpTools...), mcpLocalTools...), mcpFamilies())
 }
 
 func newMCPCommand(d Deps) *cobra.Command {
@@ -281,10 +301,15 @@ Each acts through the API of the platform and nothing else. The objects that sha
 share their tools: resource_status takes a kind, such as integration or stream-topic. A tool
 that deletes or takes something down says so to the application, which can ask before the call.
 
-rmia login, set-bu and set-env are not served. Neither are the commands that reach a server
-over SSH (rmia remote) nor those that work on the files of a project on
-the machine (project init, fetch, push; project_create makes the project without writing its
-files). rmia secret reveal, create and set are not
+The commands that reach your servers over SSH are served too, by this server only and never by
+the hosted one: remote_init, remote_list, remote_cluster_init, remote_server_add,
+remote_private-link_create and remote_kubectl, with cluster_create, which reads a kubeconfig of
+this machine. They take host, or act on the current server. A server not yet in known_hosts is
+refused: check its key and accept it in a terminal (--accept-new-host).
+
+rmia login, set-bu, set-env and remote use are not served, nor the commands that work on the
+files of a project on the machine (project init, fetch, push; project_create makes the project
+without writing its files). rmia secret reveal, create and set are not
 served either: the values of a configuration do not pass through an agent.
 
 Needs:    rmia login, done in a terminal; rmia set-bu and rmia set-env, or business_unit and env

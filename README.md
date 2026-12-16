@@ -106,11 +106,13 @@ A tool is one command, named after it (`service_status` for `rmia service status
 the help of the command and answering what `-o json` prints. The integrations, the objects of API
 Manager and those of RMIA Event Streams share their tools: `resource_status` takes a `kind`, such
 as `integration` or `stream-topic`. A tool that deletes or undeploys is marked as destructive, so
-that the application can ask first.
+that the application can ask first. The commands of `rmia remote` and `cluster create` are served
+by `rmia mcp serve` only, never by the hosted server; a host not yet in `known_hosts` is accepted
+in a terminal only.
 
-Every tool acts through the API of the platform and nothing else. Signing in, the context of the
-machine, the commands over SSH (`rmia remote`) and those that work on
-the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
+Every tool acts through the API of the platform and nothing else, apart from the SSH tools of
+`rmia mcp serve` above. Signing in, the context of the machine (`set-bu`, `set-env`, `remote use`)
+and the commands that work on the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
 `project_create` makes the project without writing its files, and `route_init` gives the text of a route
 without writing it. `bu_list` gives the business units and `bu_create` makes one, on both servers. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not
 pass through an agent.

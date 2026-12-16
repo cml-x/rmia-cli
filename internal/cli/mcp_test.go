@@ -50,7 +50,7 @@ func TestMCPServesEachToolWithTheHelpAndTheHintsOfItsCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := len(mcpTools) + len(mcpFamilies()); len(listed.Tools) != want {
+	if want := len(mcpTools) + len(mcpLocalTools) + len(mcpFamilies()); len(listed.Tools) != want {
 		t.Fatalf("%d tools for %d entries", len(listed.Tools), want)
 	}
 	tools := map[string]*mcp.Tool{}
@@ -200,7 +200,7 @@ func TestMCPKeepsTheValuesOfConfigurationsOutOfReach(t *testing.T) {
 		case "secret_reveal", "secret_create", "secret_set", "login", "set_bu", "set_env":
 			t.Errorf("%s is served", tool.Name)
 		}
-		for _, prefix := range []string{"remote", "install", "create_", "add_", "private_link", "project_init", "project_fetch", "project_push"} {
+		for _, prefix := range []string{"remote_use", "install", "create_", "add_", "private_link", "project_init", "project_fetch", "project_push"} {
 			if strings.HasPrefix(tool.Name, prefix) {
 				t.Errorf("%s is served, and does not act through the API of the platform alone", tool.Name)
 			}
@@ -282,5 +282,63 @@ func TestMCPCreatesAProjectWithoutWritingItsFiles(t *testing.T) {
 		if strings.Contains(call.path, "archive") || strings.Contains(call.path, "contents") {
 			t.Errorf("the files of the project were read: %s", call.path)
 		}
+	}
+}
+
+func TestMCPServesTheSSHCommandsOnTheLocalServerOnly(t *testing.T) {
+	ssh := []string{"remote_init", "remote_list", "remote_cluster_init", "remote_server_add", "remote_private-link_create", "remote_kubectl", "cluster_create"}
+	local := map[string]*mcp.Tool{}
+	listed, err := agentOf(t, Deps{}).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Tools {
+		local[tool.Name] = tool
+	}
+	for _, name := range append(ssh, "cluster_delete") {
+		if local[name] == nil {
+			t.Errorf("%s is not served by rmia mcp serve", name)
+		}
+	}
+	for _, name := range ssh[2:] {
+		if tool := local[name]; tool != nil {
+			if _, offered := tool.InputSchema.(map[string]any)["properties"].(map[string]any)["accept_new_host"]; offered {
+				t.Errorf("%s offers accept_new_host", name)
+			}
+		}
+	}
+	if hint := local["remote_kubectl"].Annotations.DestructiveHint; hint == nil || !*hint {
+		t.Error("remote_kubectl is not marked as destructive")
+	}
+
+	hosted, err := hostedAgentOf(t, Deps{}).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := map[string]bool{}
+	for _, tool := range hosted.Tools {
+		served[tool.Name] = true
+		if strings.HasPrefix(tool.Name, "remote") {
+			t.Errorf("%s is served by the hosted server", tool.Name)
+		}
+	}
+	if served["cluster_create"] || !served["cluster_delete"] {
+		t.Errorf("hosted: cluster_create %v, cluster_delete %v", served["cluster_create"], served["cluster_delete"])
+	}
+}
+
+func TestMCPKubectlSplitsItsArguments(t *testing.T) {
+	ctx := knownServers()
+	dialer := &recordingDialer{}
+	result, err := agentOf(t, Deps{Context: ctx, Dialer: dialer, Home: t.TempDir()}).CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "remote_kubectl",
+		Arguments: map[string]any{"arguments": "get pod -n kube-system -l 'app in (a, b)'", "host": "198.51.100.20"},
+	})
+	if err != nil || result.IsError {
+		t.Fatalf("err = %v, result = %+v", err, result)
+	}
+	want := "sudo -n sh -c 'k3s kubectl '\"'\"'get'\"'\"' '\"'\"'pod'\"'\"' '\"'\"'-n'\"'\"' '\"'\"'kube-system'\"'\"' '\"'\"'-l'\"'\"' '\"'\"'app in (a, b)'\"'\"''"
+	if dialer.target.Host != "198.51.100.20" || len(dialer.commands) != 1 || dialer.commands[0] != want {
+		t.Fatalf("target = %+v, commands = %q", dialer.target, dialer.commands)
 	}
 }

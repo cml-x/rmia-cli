@@ -100,8 +100,10 @@ agreement, even when the request seems to imply it:
 
 ## Commands that reach servers
 
-`rmia remote cluster init`, `rmia remote private-link create` and `rmia remote server add` change a host over SSH. Run
-them only on a host the user named in this conversation. A host absent from `known_hosts` is
+The commands of `rmia remote` reach a host over SSH: the one of `--host`, or the current server
+(`rmia remote list` marks it). `rmia remote cluster init`, `rmia remote private-link create`,
+`rmia remote server add` and `rmia remote kubectl` other than a read change it. Run them only on a
+host the user named in this conversation, and ask before a `kubectl` command that changes or deletes. A host absent from `known_hosts` is
 refused: give the key to the user to check, and do not add `--accept-new-host` on your own.
 
 ## When a command fails
