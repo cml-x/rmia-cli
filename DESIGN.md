@@ -4,7 +4,7 @@
 Platform under an organization and a business unit. It replaces, for clients, what the operations
 team does today with `vela cluster join` and the scripts of `onprime-infra/k3s-platform`.
 
-The skeleton (`login`, `logout`, `whoami`, `remote cluster init`, `cluster create`, `remote server add`, `enable`, `disable`, `remote private-link create`) is written; the rest of
+The skeleton (`login`, `logout`, `whoami`, `remote cluster init`, `cluster create`, `remote server add`, `cluster enable`, `cluster disable`, `remote private-link create`) is written; the rest of
 this page is still to build.
 
 ## Decisions taken
@@ -18,7 +18,7 @@ this page is still to build.
 | Owner of a cluster | A business unit (`--business-unit`, its organization is deduced) or a whole organization (`--org` alone, every business unit of it sees the cluster). One of the two is required |
 | Reaching the client's API | Public address, port 6443 open to the hub only |
 | What `rmia remote` installs | k3s and the client side of a private link, on the host |
-| Services of the platform | `rmia enable <addon>` and `rmia disable <addon>` add a cluster to an addon of the hub or remove it. `otel` first, other addons later |
+| Services of the platform | `rmia cluster enable <addon>` and `rmia cluster disable <addon>` add a cluster to an addon of the hub or remove it. `otel` first, other addons later |
 | Traefik | Option of the CLI |
 | `rmia remote server add` | Agents only |
 | Settings of an addon | Set by the platform when it sets the addon up; the CLI never sends any |
@@ -39,8 +39,8 @@ rmia cluster create        --name (--org | --business-unit) --kubeconfig [--endp
 rmia cluster delete <name> --yes
                            [--provider] [--region] [--endpoint]
 rmia remote server add              --server-host --host --user --ssh-key [--node-label]
-rmia enable <addon>        --cluster (--org | --business-unit)
-rmia disable <addon>       --cluster (--org | --business-unit)
+rmia cluster enable <addon>        --cluster (--org | --business-unit)
+rmia cluster disable <addon>       --cluster (--org | --business-unit)
 
 rmia set-bu [<bu>] | switch-bu; rmia bu list | create <name> [--use]
 rmia set-env [<environment>] | switch-env
@@ -226,7 +226,7 @@ of the CLI, its scopes and the API address. The route is public, since a native 
 no secret; its client id is `RMIA_CLI_CLIENT_ID` on the deployment of the platform app. The file
 holds no secret.
 
-`cluster create`, `enable` and `disable` act in the business unit of the file. `--business-unit`
+`cluster create`, `cluster enable` and `cluster disable` act in the business unit of the file. `--business-unit`
 or `--org` replace it for one command. Signing in to another organization drops the business unit,
 and `config init` keeps the organization and business unit only when the platform stays the same.
 
@@ -276,11 +276,11 @@ reads it, and 10 renewing an expired session, 4 calls each.
 Traefik is kept off by default on a client cluster, so that the gateways of the platform take ports
 80 and 443 through ServiceLB (see `onprime-infra/k3s-client/README.md`).
 
-### rmia enable and rmia disable
+### rmia cluster enable and rmia cluster disable
 
 A KubeVela addon is enabled once on the hub, with the list of clusters it is deployed to (its
-argument `clusters`). `rmia enable otel --cluster paris-1` adds the cluster to that list and
-`rmia disable` removes it; neither turns the addon on or off for the other clusters.
+argument `clusters`). `rmia cluster enable otel --cluster paris-1` adds the cluster to that list and
+`rmia cluster disable` removes it; neither turns the addon on or off for the other clusters.
 
 The CLI calls `POST /cloud/v1/clusters/<cluster>/addons/<addon>/enable` (or `disable`) of the
 environment service, with the business unit or the organization as for `cluster create`. The
@@ -396,7 +396,7 @@ their IP, which `node-external-ip` requires.
 1. Backend: labels and body schema of `POST /clusters`, listing on the new keys, relabelling.
 2. CLI skeleton, `login`, `remote cluster init`, `cluster create`, tested on a k3s in a VM.
 3. `remote server add` (done).
-4. `enable` and `disable` (done), then settings per cluster in the otel-collector addon.
+4. `cluster enable` and `cluster disable` (done), then settings per cluster in the otel-collector addon.
 5. `remote private-link create` (done).
 
 ## Release

@@ -39,7 +39,7 @@ Needs:    rmia login; a business unit (rmia set-bu, --business-unit) or --org; t
           the cluster; --endpoint when it names a loopback address.
 Writes:   the cluster in the platform; nothing on the servers.
 Prints:   the cluster, its endpoint, its status and its labels.
-Next:     rmia enable <addon> --cluster <name>.`,
+Next:     rmia cluster enable <addon> --cluster <name>.`,
 		Example: `  rmia cluster create --name paris-1 --kubeconfig ~/.rmia/clusters/203.0.113.10.yaml --alias "Paris 1"
   rmia cluster create --name shared-1 --kubeconfig shared.yaml --org 298765432109876543`,
 		Args: cobra.NoArgs,

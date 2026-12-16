@@ -36,7 +36,7 @@ rmia remote cluster init --host 198.51.100.7 --user ubuntu --hub-cidr 203.0.113.
 rmia remote kubectl get node
 rmia cluster create --name paris-1 --kubeconfig ~/.rmia/clusters/198.51.100.7.yaml
 rmia remote server add --host 198.51.100.8
-rmia enable otel --cluster paris-1
+rmia cluster enable otel --cluster paris-1
 ```
 
 | Command | What it does |
@@ -52,7 +52,7 @@ rmia enable otel --cluster paris-1
 | `rmia remote use <host>`, `rmia remote list` | Choose the current server, the one the `rmia remote` commands act on without `--host`; list the servers recorded on this machine with their user and key, the current one marked `*`. `remote cluster init` makes the server it installs current; `--user` and `--ssh-key` are needed once per server |
 | `rmia remote private-link create` | Installs your side of a private link from the file the console gives, WireGuard (key made and kept on the host) or IPsec (`--psk-file` for the shared key), and prints what to enter in the link |
 | `rmia remote server add` | Joins a host to the cluster of a k3s server as an agent, at the server's version, over WireGuard; opens the ports k3s needs between the two |
-| `rmia enable <addon>`, `rmia disable <addon>` | Add the cluster to an addon the platform has set up, such as `otel`, or remove it. The platform gives the settings and keeps the list of addons |
+| `rmia cluster enable <addon>`, `rmia cluster disable <addon>` | Add the cluster to an addon the platform has set up, such as `otel`, or remove it. The platform gives the settings and keeps the list of addons |
 | `rmia cluster create` | Registers the cluster for the business unit of `set-bu`, or of `--business-unit`, or for the whole organization with `--org`. The kubeconfig is given with `--kubeconfig`, such as the one `rmia remote cluster init` wrote; nothing reaches the servers |
 | `rmia cluster delete` | Removes a cluster from the platform, with `--yes`; nothing is removed on the servers. Delete its targets first |
 | `rmia set-env [<environment>]`, `rmia switch-env` | Records the environment the next commands act in; without one, a list to choose from. `--env` changes it for one command |
@@ -77,6 +77,27 @@ A user other than root needs `sudo` without password. Every command can be run a
 
 `--business-unit` and `--org` replace the business unit of `set-bu` for one command. To sign in
 elsewhere than the region of the file, `rmia login` takes `--issuer` and `--api-url`.
+
+## Addons
+
+An addon is a command-line tool that `rmia` installs with the official script of its project and
+whose commands it passes on. The first is `camel`, the Camel CLI (Camel JBang), which needs Java 21
+or later.
+
+```sh
+rmia addon enable camel            # Camel 4.22, the version of the platform, with https://camel.apache.org/install.sh (install.ps1 on Windows)
+rmia addon enable camel --version 4.22.2
+rmia init hello.yaml               # camel init hello.yaml
+rmia run hello.yaml --dev          # camel run hello.yaml --dev
+rmia camel log                     # log is also a command of rmia: name the addon
+rmia addon list
+rmia addon disable camel           # the tool stays installed
+```
+
+A command of Camel that `rmia` has too (`log`, `version`, `config`, `completion`, `mcp`) stays the
+one of `rmia`. Without the addon, `rmia init` and the other commands of Camel are refused, with the
+command that enables it. `rmia` ends with the exit status of the tool. The addons are not served
+over MCP.
 
 ## Agents
 

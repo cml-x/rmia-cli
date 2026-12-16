@@ -93,7 +93,7 @@ agreement, even when the request seems to imply it:
 - `delete`, in every group; a deleted project loses its code, its history and its releases;
 - `recycle`, which takes down what a part deployed and keeps its settings;
 - `rmia capacity disable`, which removes a capacity with its settings;
-- `rmia disable <addon>`;
+- `rmia cluster disable <addon>`;
 - `rmia project push --delete`; run it with `--dry-run` first and show the list.
 
 `--yes` stands for the user's confirmation. Add it only once they have given it.
@@ -105,6 +105,13 @@ The commands of `rmia remote` reach a host over SSH: the one of `--host`, or the
 `rmia remote server add` and `rmia remote kubectl` other than a read change it. Run them only on a
 host the user named in this conversation, and ask before a `kubectl` command that changes or deletes. A host absent from `known_hosts` is
 refused: give the key to the user to check, and do not add `--accept-new-host` on your own.
+
+## Addons
+
+`rmia init`, `rmia run`, `rmia ps` and the other commands of the Camel CLI work only once the addon
+is enabled (`rmia addon list`); `rmia camel <command>` runs any of them, `rmia camel log` among
+them. When one is refused because the addon is not enabled, tell the user and ask before
+`rmia addon enable camel`, which installs a program on their machine.
 
 ## When a command fails
 

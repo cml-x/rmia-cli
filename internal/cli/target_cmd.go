@@ -52,11 +52,13 @@ func getCluster(ctx context.Context, t target, name string) (clusterEntry, error
 func newClusterCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cluster",
-		Short: "List, register and delete the clusters a business unit can place targets on",
+		Short: "List, register and delete the clusters a business unit can place targets on, and add them to addons",
 		Long: `The clusters a business unit can use: its own, those of its organization, and those shared by
-the platform. Register one with rmia cluster create, remove one with rmia cluster delete.`,
+the platform. Register one with rmia cluster create, remove one with rmia cluster delete, add it
+to an addon of the platform, such as otel, with rmia cluster enable.`,
 		Example: `  rmia cluster list
   rmia cluster create --name paris-1 --kubeconfig ~/.rmia/clusters/203.0.113.10.yaml
+  rmia cluster enable otel --cluster paris-1
   rmia cluster delete paris-1 --yes`,
 	}
 	var s scope
@@ -101,7 +103,7 @@ Prints:   name, alias, region and state of each cluster; with -o json, the list 
 	}
 	s.bindBusinessUnit(list)
 	out.bind(list)
-	cmd.AddCommand(list, newClusterCreateCommand(d), newClusterDeleteCommand(d))
+	cmd.AddCommand(list, newClusterCreateCommand(d), newClusterDeleteCommand(d), newClusterAddonCommand(d, true), newClusterAddonCommand(d, false))
 	return cmd
 }
 

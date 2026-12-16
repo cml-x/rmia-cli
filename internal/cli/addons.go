@@ -9,15 +9,7 @@ import (
 )
 
 // The addons are listed by the platform, not here: a new addon needs no new version of the CLI.
-func newEnableCommand(d Deps) *cobra.Command {
-	return newAddonCommand(d, true)
-}
-
-func newDisableCommand(d Deps) *cobra.Command {
-	return newAddonCommand(d, false)
-}
-
-func newAddonCommand(d Deps, enabled bool) *cobra.Command {
+func newClusterAddonCommand(d Deps, enabled bool) *cobra.Command {
 	var owner ownerFlags
 	var cluster string
 	verb, short := "enable", "Turn on an addon of the platform for one of your clusters, such as otel"
@@ -37,7 +29,7 @@ Needs:    rmia login; the cluster registered (rmia cluster create); a business u
 Writes:   the list of clusters of the addon in the platform; nothing on the cluster itself.
 Prints:   the new state of the addon for the cluster, or that it already was in it.
 Again:    safe.`,
-		Example: "  rmia " + verb + " otel --cluster paris-1",
+		Example: "  rmia cluster " + verb + " otel --cluster paris-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, businessUnit, err := owner.resolve(d.Context)

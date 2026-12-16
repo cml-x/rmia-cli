@@ -127,13 +127,13 @@ func TestSetBUByNameThenCommandsUseIt(t *testing.T) {
 
 	addons := &fakeAddons{}
 	d.Addons = func() (AddonSwitch, error) { return addons, nil }
-	if _, err := runWith(t, d, "enable", "otel", "--cluster", "c1"); err != nil {
+	if _, err := runWith(t, d, "cluster", "enable", "otel", "--cluster", "c1"); err != nil {
 		t.Fatal(err)
 	}
 	if addons.got.BusinessUnit != "222" {
 		t.Fatalf("request = %+v", addons.got)
 	}
-	if _, err := runWith(t, d, "enable", "otel", "--cluster", "c1", "--org", "org-1"); err != nil {
+	if _, err := runWith(t, d, "cluster", "enable", "otel", "--cluster", "c1", "--org", "org-1"); err != nil {
 		t.Fatal(err)
 	}
 	if addons.got.BusinessUnit != "" || addons.got.Org != "org-1" {

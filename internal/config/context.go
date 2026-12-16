@@ -38,6 +38,24 @@ type Context struct {
 	// RemoteServer is the host of the one they reach when --host is not given.
 	RemoteServers []RemoteServer `json:"remoteServers,omitempty"`
 	RemoteServer  string         `json:"remoteServer,omitempty"`
+	// Addons are the command-line tools of rmia addon enable, whose commands rmia passes on.
+	Addons []Addon `json:"addons,omitempty"`
+}
+
+// Addon is a command-line tool enabled with rmia addon enable, and the program rmia runs for it.
+type Addon struct {
+	Name    string `json:"name"`
+	Program string `json:"program"`
+}
+
+// AddonOf is the addon enabled under that name.
+func (c Context) AddonOf(name string) (Addon, bool) {
+	for _, a := range c.Addons {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return Addon{}, false
 }
 
 // RemoteServer is a server reached over SSH: how to reach it and what rmia installed on it.

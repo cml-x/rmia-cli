@@ -81,4 +81,6 @@ type Deps struct {
 	Addons        func() (AddonSwitch, error)
 	BusinessUnits func() (BusinessUnitLister, error)
 	API           func() (PlatformAPI, error)
+	// Programs runs the tools of the addons; nil runs those of the machine.
+	Programs Programs
 }

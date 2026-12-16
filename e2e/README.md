@@ -2,7 +2,7 @@
 
 Level 1 tests what the CLI does on servers over SSH, without the platform: the context file,
 `remote cluster init`, `remote server add` and `remote private-link create`. Level 2, which joins a cluster to the platform
-(`login`, `set-bu`, `cluster create`, `enable`), needs public machines the hub can reach on port
+(`login`, `set-bu`, `cluster create`, `cluster enable`), needs public machines the hub can reach on port
 6443 and is not here yet.
 
 ## The bench

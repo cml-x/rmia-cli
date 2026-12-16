@@ -14,8 +14,7 @@ func topCommands() []func(Deps) *cobra.Command {
 		newLogoutCommand,
 		newWhoamiCommand,
 		newRemoteCommand,
-		newEnableCommand,
-		newDisableCommand,
+		newCLIAddonCommand,
 		newSetBUCommand,
 		newBUCommand,
 		newSetEnvCommand,
@@ -100,6 +99,9 @@ servers, rmia remote cluster init comes first.`,
 		}
 	}
 	withUsage(root)
+	if only == "" {
+		addAddonCommands(root, d)
+	}
 	return root
 }
 

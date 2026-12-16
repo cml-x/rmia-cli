@@ -30,7 +30,7 @@ func runAddon(t *testing.T, addons *fakeAddons, args ...string) (string, error) 
 
 func TestEnableAnAddonForAClusterOfABusinessUnit(t *testing.T) {
 	addons := &fakeAddons{}
-	out, err := runAddon(t, addons, "enable", "otel", "--cluster", "paris-1", "--business-unit", "bu-1")
+	out, err := runAddon(t, addons, "cluster", "enable", "otel", "--cluster", "paris-1", "--business-unit", "bu-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestEnableAnAddonForAClusterOfABusinessUnit(t *testing.T) {
 
 func TestDisableAnAddonForAClusterOfAnOrganization(t *testing.T) {
 	addons := &fakeAddons{}
-	if _, err := runAddon(t, addons, "disable", "otel", "--cluster", "paris-1", "--org", "org-1"); err != nil {
+	if _, err := runAddon(t, addons, "cluster", "disable", "otel", "--cluster", "paris-1", "--org", "org-1"); err != nil {
 		t.Fatal(err)
 	}
 	if addons.got.Enabled || addons.got.Org != "org-1" {
@@ -54,10 +54,10 @@ func TestDisableAnAddonForAClusterOfAnOrganization(t *testing.T) {
 }
 
 func TestEnableNeedsAnOwnerAndACluster(t *testing.T) {
-	if _, err := runAddon(t, &fakeAddons{}, "enable", "otel", "--cluster", "c"); err == nil {
+	if _, err := runAddon(t, &fakeAddons{}, "cluster", "enable", "otel", "--cluster", "c"); err == nil {
 		t.Fatal("no owner accepted")
 	}
-	if _, err := runAddon(t, &fakeAddons{}, "enable", "otel", "--org", "o"); err == nil {
+	if _, err := runAddon(t, &fakeAddons{}, "cluster", "enable", "otel", "--org", "o"); err == nil {
 		t.Fatal("no cluster accepted")
 	}
 }
