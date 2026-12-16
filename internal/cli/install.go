@@ -33,7 +33,8 @@ of get.k3s.io (its sha256 is printed), writes /etc/rancher/k3s/config.yaml from 
 opens port 6443 to the hub only when ufw is active, and waits for the node to be ready.
 
 The kubeconfig it writes names the public address of the server, ready for rmia cluster create.
-Traefik is left out unless --traefik: the gateways of the platform take ports 80 and 443.
+The Traefik of k3s is kept: it publishes the gateways of the platform on ports 80 and 443.
+--traefik=false leaves it out.
 
 The server is recorded on this machine, with its user and key, and becomes the current server:
 the next commands of rmia remote act on it without --host.
@@ -44,7 +45,10 @@ Needs:    --host; --user the first time; SSH access with a key (--ssh-key, the k
 Writes:   k3s on the host; the kubeconfig in --kubeconfig-out, default ~/.rmia/clusters/<host>.yaml;
           the server, as the current one, in ~/.rmia/remote/servers.json.
 Prints:   the path of the kubeconfig and the rmia cluster create command to run.
-Again:    safe; what is in place is kept.
+Again:    safe; options changed (--traefik, --servicelb, --node-label) are written and k3s
+          restarts to apply them, also after a run that stopped half-way; give the same --k3s-version, otherwise the
+          script moves k3s to the latest stable release. --traefik=false on a cluster that had
+          Traefik removes it with its CRDs and every IngressRoute.
 Next:     rmia cluster create, then rmia remote server add for more machines.`,
 		Example: `  rmia remote cluster init --host 203.0.113.10 --user ubuntu
   rmia remote cluster init --host 203.0.113.10 --user ubuntu --k3s-version v1.33.1+k3s1 --hub-cidr 192.0.2.0/24`,
@@ -107,7 +111,7 @@ Next:     rmia cluster create, then rmia remote server add for more machines.`,
 	f.ssh.bind(fl, "address of the server to install, host or host:port")
 	fl.StringVar(&f.version, "k3s-version", "", "k3s version, such as v1.33.1+k3s1")
 	fl.StringVar(&f.channel, "channel", "", "k3s release channel, such as stable or latest")
-	fl.BoolVar(&f.traefik, "traefik", false, "keep the Traefik of k3s")
+	fl.BoolVar(&f.traefik, "traefik", true, "keep the Traefik of k3s, which publishes the gateways of the platform on ports 80 and 443")
 	fl.BoolVar(&f.serviceLB, "servicelb", true, "keep the ServiceLB of k3s")
 	fl.StringSliceVar(&f.tlsSANs, "tls-san", nil, "other names of the API server certificate")
 	fl.StringSliceVar(&f.nodeLabels, "node-label", nil, "label of the node, key=value")

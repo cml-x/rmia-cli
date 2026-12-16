@@ -31,7 +31,7 @@ this page is still to build.
 
 ```text
 rmia login | logout | whoami
-rmia remote cluster init           --host --user --ssh-key [--k3s-version | --channel] [--traefik] [--servicelb]
+rmia remote cluster init           --host --user --ssh-key [--k3s-version | --channel] [--traefik=false] [--servicelb=false]
                            [--tls-san] [--node-label] [--hub-cidr] [--kubeconfig-out]
 rmia remote private-link create  --host --user --ssh-key --file <environment>-<link>-wireguard.conf|-ipsec.conf
                            [--psk-file] [--name]
@@ -266,15 +266,19 @@ reads it, and 10 renewing an expired session, 4 calls each.
 2. Downloads `https://get.k3s.io` to the host, prints its sha256, runs it with
    `INSTALL_K3S_VERSION` or `INSTALL_K3S_CHANNEL`.
 3. Writes `/etc/rancher/k3s/config.yaml` from the options: `tls-san` (the public address, always),
-   `disable: [traefik]` unless `--traefik`, `disable: [servicelb]` with `--servicelb=false`,
+   `disable: [traefik]` with `--traefik=false`, `disable: [servicelb]` with `--servicelb=false`,
    `node-label`.
 4. Opens 6443 to the addresses of the hub only (`--hub-cidr`, default given by the API) with ufw
    when it is active.
-5. Waits for the node to be `Ready`, writes a kubeconfig whose server is the public address
+5. Restarts k3s when `config.yaml` is newer than its last start: the script leaves a running k3s
+   of the same version as it is, so a new option would never apply otherwise. The dates decide,
+   not the run, so a run stopped between the file and the restart is caught up by the next one.
+6. Waits for the node to be `Ready`, writes a kubeconfig whose server is the public address
    (`--kubeconfig-out`, default `~/.rmia/clusters/<host>.yaml`).
 
-Traefik is kept off by default on a client cluster, so that the gateways of the platform take ports
-80 and 443 through ServiceLB (see `onprime-infra/k3s-client/README.md`).
+Traefik is kept by default: on k3s, the gateway definition of the envoy-gateway addon leaves the
+proxies of a public gateway in `ClusterIP` and counts on this Traefik to publish them on 80 and 443
+(`IngressRoute`, `IngressRouteTCP`). Without it, a public gateway has no way in.
 
 ### rmia cluster enable and rmia cluster disable
 

@@ -55,8 +55,8 @@ are not committed.
 | `version` | The binary answers |
 | `config_default` | `config init` writes platform.rmia.io |
 | `config_region` | A region without platform is refused, naming its address; `--region eu` writes the settings that eu.platform.rmia.io gives; a run without a region goes back to the default. Both steps need the `/api/cli` route deployed in those regions |
-| `install_k3s` | k3s runs, the node is Ready with its label, Traefik is off, the address is in `tls-san`, the kubeconfig points at the public address |
-| `install_k3s_again` | A second run succeeds and leaves the node Ready |
+| `install_k3s` | k3s runs, the node is Ready with its label, Traefik runs on 80 and 443, the address is in `tls-san`, the kubeconfig points at the public address |
+| `install_k3s_again` | A second run with the same options and version succeeds, leaves k3s running and the node Ready |
 | `add_node` | The agent runs at the server's version, two nodes are Ready, flannel runs over WireGuard, the label is set |
 | `add_node_again` | A second run succeeds |
 | `pods_across_nodes` | A pod on the agent reaches the cluster DNS on the server, through the WireGuard network |
@@ -64,6 +64,7 @@ are not committed.
 | `private_link_wireguard_again` | A second run keeps the same key |
 | `private_link_ipsec` | The swanctl file is root-only, the shared key is in base64 form, the connection is loaded |
 | `private_link_unfilled` | A file with a value left to fill is refused, names it, and installs nothing |
+| `traefik_off` | A run with `--traefik=false` restarts k3s, which removes Traefik and its CRDs; both nodes stay Ready |
 
 The files of `fixtures/` follow the format the console gives (`private-link-setup.ts` of
 environments-manager). The WireGuard key and the shared key in them are made for the bench.

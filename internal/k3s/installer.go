@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/cml-x/rmia-cli/internal/host"
@@ -40,6 +41,7 @@ func (i Installer) Install(ctx context.Context, o InstallOptions) ([]byte, error
 		{"Writing " + ConfigPath, func(ctx context.Context) error { return i.writeConfig(ctx, o.Server) }},
 		{"Downloading the k3s install script", func(ctx context.Context) error { return downloadScript(ctx, r, i.Log) }},
 		{"Installing k3s", func(ctx context.Context) error { return i.runScript(ctx, o) }},
+		{"Applying the configuration", func(ctx context.Context) error { return applyConfig(ctx, r, i.Log) }},
 		{"Opening port 6443 to the hub", func(ctx context.Context) error { return i.openAPI(ctx, o.HubCIDRs) }},
 		{"Waiting for the node to be ready", func(ctx context.Context) error {
 			node, err := hostname(ctx, r)
@@ -55,12 +57,42 @@ func (i Installer) Install(ctx context.Context, o InstallOptions) ([]byte, error
 	return remote.ReadFile(ctx, r, KubeconfigPath)
 }
 
+// writeConfig leaves the file untouched when it already says the same, so that its date stays
+// that of the last change.
 func (i Installer) writeConfig(ctx context.Context, o ServerOptions) error {
 	data, err := o.ConfigYAML()
 	if err != nil {
 		return err
 	}
+	current, err := i.Runner.Run(ctx, "cat "+remote.Quote(ConfigPath)+" 2>/dev/null || true", nil)
+	if err != nil {
+		return err
+	}
+	if string(current) == string(data) {
+		return nil
+	}
 	return remote.WriteFile(ctx, i.Runner, ConfigPath, 0o600, data)
+}
+
+// staleCommand prints "stale" when the configuration changed after k3s last started. The script
+// leaves a running k3s of the same version as it is, and a run can stop between writing the file
+// and the restart: the dates, not this run, tell whether k3s still runs an older configuration.
+var staleCommand = `started=$(systemctl show k3s -p ActiveEnterTimestamp --value); ` +
+	`if [ -n "$started" ] && [ "$(stat -c %Y ` + remote.Quote(ConfigPath) + `)" -gt "$(date -d "$started" +%s)" ]; ` +
+	`then echo stale; else echo current; fi`
+
+func applyConfig(ctx context.Context, r remote.Runner, log io.Writer) error {
+	out, err := r.Run(ctx, staleCommand, nil)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(out)) != "stale" {
+		fmt.Fprintln(log, "  k3s runs with it")
+		return nil
+	}
+	fmt.Fprintln(log, "  restarting k3s")
+	_, err = r.Run(ctx, "systemctl restart k3s", nil)
+	return err
 }
 
 func (i Installer) runScript(ctx context.Context, o InstallOptions) error {

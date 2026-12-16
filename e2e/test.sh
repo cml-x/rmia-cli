@@ -28,6 +28,18 @@ check() {
   fi
 }
 
+# installed_k3s: the version of k3s on the server, to run the install again without moving it.
+installed_k3s() { on "$SERVER" 'k3s --version' | awk 'NR==1 {print $3}'; }
+
+# wait_for <seconds> <command>: runs the command every 10 seconds until it succeeds.
+wait_for() {
+  local until=$(( $(date +%s) + $1 ))
+  until eval "$2" >/dev/null 2>&1; do
+    [ "$(date +%s)" -ge "$until" ] && return 1
+    sleep 10
+  done
+}
+
 # ---------------------------------------------------------------- steps
 
 step_version() {
@@ -68,8 +80,11 @@ step_install_k3s() {
     "docker exec $CLIENT grep -q 'server: https://$SERVER_IP:6443' /root/.rmia/clusters/$SERVER_IP.yaml"
   check "k3s runs" "on $SERVER systemctl is-active k3s"
   check "the node is Ready" "on $SERVER 'k3s kubectl get nodes --no-headers' | grep -q ' Ready'"
-  check "Traefik is turned off and the address is in tls-san" \
-    "on $SERVER cat /etc/rancher/k3s/config.yaml | tee -a $STEP_LOG | grep -q traefik && on $SERVER grep -q $SERVER_IP /etc/rancher/k3s/config.yaml"
+  check "Traefik is kept and the address is in tls-san" \
+    "! on $SERVER cat /etc/rancher/k3s/config.yaml | tee -a $STEP_LOG | grep -q traefik && on $SERVER grep -q $SERVER_IP /etc/rancher/k3s/config.yaml"
+  # k3s installs the chart of Traefik once its CRDs are in, which takes minutes on a fresh server.
+  check "Traefik runs and has ports 80 and 443" \
+    "wait_for 600 \"on $SERVER k3s kubectl -n kube-system get deploy traefik\" && on $SERVER 'k3s kubectl -n kube-system rollout status deploy/traefik --timeout=300s' && echo \"\$(on $SERVER 'k3s kubectl -n kube-system get svc traefik -o jsonpath={.spec.ports[*].port}')\" | tee -a $STEP_LOG | grep -q '80 443'"
   check "the node carries its label" "on $SERVER 'k3s kubectl get nodes --show-labels' | grep -q 'rmia.io/test=e2e'"
   check "the server is now the current one" "docker exec $CLIENT rmia remote list | tee -a $STEP_LOG | grep -q '^\\*  *$SERVER_IP .*k3s server'"
 }
@@ -88,7 +103,8 @@ step_remote_kubectl() {
 step_install_k3s_again() {
   local before
   before=$(on "$SERVER" 'systemctl show k3s -p ActiveEnterTimestamp')
-  check "a second run succeeds" cli remote cluster init --host "$SERVER_IP" $SSH --hub-cidr "$SUBNET" --node-label rmia.io/test=e2e
+  check "a second run succeeds" cli remote cluster init --host "$SERVER_IP" $SSH --hub-cidr "$SUBNET" --node-label rmia.io/test=e2e --k3s-version "$(installed_k3s)"
+  check "the same options leave k3s running" "grep -q '  k3s runs with it' $STEP_LOG && ! grep -q 'restarting k3s' $STEP_LOG"
   check "the node is still Ready" "on $SERVER 'k3s kubectl get nodes --no-headers' | grep -q ' Ready'"
   echo "k3s started at, before: $before; after: $(on "$SERVER" 'systemctl show k3s -p ActiveEnterTimestamp')" >>"$STEP_LOG"
 }
@@ -108,6 +124,21 @@ step_add_node_again() {
   check "a second run succeeds, naming the server" cli remote server add --host "$AGENT_IP" --server-host "$SERVER_IP" --node-label rmia.io/role=worker
   check "remote kubectl sees both nodes" "cli remote kubectl get nodes -o name && [ \$(grep -c '^node/' $STEP_LOG) -ge 2 ]"
   check "two nodes are still Ready" "[ \$(on $SERVER 'k3s kubectl get nodes --no-headers' | grep -c ' Ready') -eq 2 ]"
+}
+
+# traefik_gone: neither the Deployment of Traefik nor any of its CRDs is left on the server.
+traefik_gone() {
+  ! on "$SERVER" 'k3s kubectl -n kube-system get deploy traefik' >/dev/null 2>&1 &&
+    [ "$(on "$SERVER" 'k3s kubectl get crd' | grep -c traefik.io)" -eq 0 ]
+}
+
+step_traefik_off() {
+  check "Traefik runs before" "on $SERVER k3s kubectl -n kube-system get deploy traefik"
+  check "a run with --traefik=false succeeds" \
+    cli remote cluster init --host "$SERVER_IP" --hub-cidr "$SUBNET" --node-label rmia.io/test=e2e --k3s-version "$(installed_k3s)" --traefik=false
+  check "the configuration changed and k3s restarted" "grep -q 'restarting k3s' $STEP_LOG && on $SERVER grep -q traefik /etc/rancher/k3s/config.yaml"
+  check "Traefik is gone, with its CRDs" "wait_for 300 traefik_gone"
+  check "both nodes are still Ready" "[ \$(on $SERVER 'k3s kubectl get nodes --no-headers' | tee -a $STEP_LOG | grep -c ' Ready') -eq 2 ]"
 }
 
 step_pods_across_nodes() {
@@ -152,7 +183,7 @@ step_private_link_unfilled() {
 
 STEPS=(version config_default config_region remote_init private_link_wireguard private_link_wireguard_again
        install_k3s install_k3s_again remote_kubectl add_node add_node_again pods_across_nodes
-       private_link_ipsec private_link_unfilled)
+       private_link_ipsec private_link_unfilled traefik_off)
 
 # ---------------------------------------------------------------- run
 

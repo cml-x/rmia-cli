@@ -24,8 +24,7 @@ type serverConfig struct {
 	NodeLabel []string `json:"node-label,omitempty"`
 }
 
-// ConfigYAML is the config.yaml of the server. Traefik stays off unless asked for, so that the
-// gateways of the platform take ports 80 and 443.
+// ConfigYAML is the config.yaml of the server.
 func (o ServerOptions) ConfigYAML() ([]byte, error) {
 	c := serverConfig{TLSSAN: o.TLSSANs, NodeLabel: o.NodeLabels}
 	if !o.Traefik {
