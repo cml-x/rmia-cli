@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -93,36 +92,53 @@ func orDash(value string) string {
 }
 
 // waitFlag makes a command follow what it started until it settles.
-type waitFlag struct{ timeout time.Duration }
+type waitFlag struct {
+	timeout time.Duration
+	// most is the longest the command waits, when it has a limit.
+	most time.Duration
+}
 
 func (f *waitFlag) bind(cmd *cobra.Command) {
-	cmd.Flags().DurationVar(&f.timeout, "wait", 0, "follow the deployment until it settles, for at most this long, such as 5m (default: do not wait)")
+	limit := ""
+	if f.most > 0 {
+		limit = fmt.Sprintf("; never more than %s, after which the deployment goes on by itself", f.most)
+	}
+	cmd.Flags().DurationVar(&f.timeout, "wait", 0, "follow the deployment until it settles, for at most this long, such as 5m (default: do not wait)"+limit)
 }
 
 // pollInterval is how often a deployment is read again, as the console does while it moves.
 var pollInterval = 10 * time.Second
 
-// until reads the state every pollInterval until settled says so, or the time is up.
+// until reads the state every pollInterval until settled says so, or the time is up. It waits
+// before the first read: just after a deployment starts, the platform still gives the former state.
 func (f *waitFlag) until(ctx context.Context, read func(context.Context) (settled bool, err error)) error {
 	if f.timeout <= 0 {
 		return nil
 	}
-	deadline := time.Now().Add(f.timeout)
+	timeout := f.timeout
+	if f.most > 0 {
+		timeout = min(timeout, f.most)
+	}
+	deadline := time.Now().Add(timeout)
 	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(pollInterval, time.Until(deadline))):
+		}
 		settled, err := read(ctx)
 		if err != nil || settled {
 			return err
 		}
 		if time.Now().After(deadline) {
-			return errors.New("still not settled when --wait ran out: follow it with the status command")
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(pollInterval):
+			return fmt.Errorf("still not settled after %s, and it goes on: follow it with the status command", timeout)
 		}
 	}
 }
+
+// newDeployment tells whether the state read is the one of the deployment just started, and not
+// of the one before it, by when each started. A platform that does not say when is believed.
+func newDeployment(former, now string) bool { return now == "" || now != former }
 
 // settingsFlags take settings as the console's form writes them: from a JSON file, then from
 // --set key=value, a dotted key reaching into an object and a JSON value kept as JSON.

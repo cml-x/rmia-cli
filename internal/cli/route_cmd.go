@@ -91,8 +91,6 @@ Next:     change the route, then rmia integration create <name> --routes <file> 
 	return cmd
 }
 
-// basicRoute is a route of the YAML DSL that starts from an endpoint and logs each body; from a
-// timer, whose messages have no body, it sets one first.
 // routeIDOf names a route after the endpoint it starts from: timer:tick?period=10000 is timer-tick.
 func routeIDOf(from string) string {
 	endpoint, _, _ := strings.Cut(from, "?")
@@ -113,12 +111,15 @@ func routeIDOf(from string) string {
 	return "route"
 }
 
+// basicRoute is a route of the YAML DSL that starts from an endpoint and logs each body; from a
+// timer, whose messages have no body, it sets one first. It is in the full notation: Camel warns
+// about the compact one.
 func basicRoute(id, from string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "- route:\n    id: %s\n    from:\n      uri: %s\n      steps:\n", strconv.Quote(id), strconv.Quote(from))
 	if strings.HasPrefix(from, "timer:") {
-		fmt.Fprintf(&b, "        - setBody:\n            constant: %s\n", strconv.Quote("Hello from "+id))
+		fmt.Fprintf(&b, "        - setBody:\n            expression:\n              constant:\n                expression: %s\n", strconv.Quote("Hello from "+id))
 	}
-	b.WriteString("        - log: \"${body}\"\n")
+	b.WriteString("        - log:\n            message: \"${body}\"\n")
 	return b.String()
 }

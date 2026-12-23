@@ -17,13 +17,14 @@ type policyEntry struct {
 
 type policyStatus struct {
 	policyEntry
-	Rules  map[string]bool `json:"rules"`
-	Phase  string          `json:"phase,omitempty"`
-	State  string          `json:"state"`
-	Label  string          `json:"label"`
-	Tone   string          `json:"tone,omitempty"`
-	Signal string          `json:"signal"`
-	Reason string          `json:"reason,omitempty"`
+	Rules             map[string]bool `json:"rules"`
+	Phase             string          `json:"phase,omitempty"`
+	DeploymentStarted string          `json:"deploymentStarted,omitempty"`
+	State             string          `json:"state"`
+	Label             string          `json:"label"`
+	Tone              string          `json:"tone,omitempty"`
+	Signal            string          `json:"signal"`
+	Reason            string          `json:"reason,omitempty"`
 }
 
 func readPolicy(ctx context.Context, t target, name string) (policyStatus, error) {
@@ -229,7 +230,7 @@ Prints:   the state, and which directions have rules; with -o json, what the pla
 
 func newPolicyApplyCommand(d Deps) *cobra.Command {
 	var s scope
-	var wait waitFlag
+	wait := waitFlag{most: d.MaxWait}
 	cmd := &cobra.Command{
 		Use:   "apply <name>",
 		Short: "Deploy a network policy with the workflow of the environment",
@@ -247,6 +248,12 @@ Again:    safe; deploys again what is written.`,
 			if err != nil {
 				return err
 			}
+			var former policyStatus
+			if wait.timeout > 0 {
+				if former, err = readPolicy(cmd.Context(), t, args[0]); err != nil {
+					return err
+				}
+			}
 			if err := t.call(cmd.Context(), http.MethodPost, t.path("/cloud/v1/environments/%s/policies/%s/apply", t.env, args[0]), nil, nil); err != nil {
 				return err
 			}
@@ -255,7 +262,7 @@ Again:    safe; deploys again what is written.`,
 			if err := wait.until(cmd.Context(), func(ctx context.Context) (bool, error) {
 				policy, err := readPolicy(ctx, t, args[0])
 				last = policy
-				return err == nil && settled(policy.State), err
+				return err == nil && newDeployment(former.DeploymentStarted, policy.DeploymentStarted) && settled(policy.State), err
 			}); err != nil {
 				return err
 			}

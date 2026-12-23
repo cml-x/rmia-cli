@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -15,6 +16,8 @@ var (
 	mcpLink     = mcpserver.Arg{Name: "name", Description: "the name of the private link, as link_list gives it"}
 	mcpPolicy   = mcpserver.Arg{Name: "name", Description: "the name of the network policy, as policy_list gives it"}
 	mcpPart     = mcpserver.Arg{Name: "part", Description: "the part of the environment, as <kind>/<name>: service/<service>, link/<link>, policy/<policy> or destination/<name>"}
+	mcpReadPart = mcpserver.Arg{Name: "part", Description: "what has the capacities, as <kind>/<name>: service/<service>, link/<link>, policy/<policy>, destination/<name>, or an object as resource_list gives it, such as integration/<name>, api-gateway/<name> or stream-cluster/<name>"}
+	mcpAppPart  = mcpserver.Arg{Name: "part", Description: "the part of the environment, as <kind>/<name>: service/<service>, link/<link>, policy/<policy>, destination/<name>, flow/<name>, or app/<name> for any application, such as an integration by the name or the application resource_list gives"}
 	mcpCapacity = mcpserver.Arg{Name: "capacity", Description: "the identifier of the capacity, as capacity_list gives it"}
 	mcpName     = mcpserver.Arg{Name: "name", Description: "the name of the object, as resource_list gives it"}
 	mcpSecret   = mcpserver.Arg{Name: "name", Description: "the name of the configuration, as secret_list gives it"}
@@ -85,14 +88,14 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "log flow create", Kind: mcpserver.Write},
 	{Command: "log destination delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the destination of the logs"})},
 	{Command: "log flow delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the flow of logs"})},
-	{Command: "capacity list", Args: mcpArgs(mcpPart)},
-	{Command: "capacity show", Args: mcpArgs(mcpPart, mcpCapacity)},
+	{Command: "capacity list", Args: mcpArgs(mcpReadPart)},
+	{Command: "capacity show", Args: mcpArgs(mcpReadPart, mcpCapacity)},
 	{Command: "capacity enable", Kind: mcpserver.Write, Args: mcpArgs(mcpPart, mcpCapacity)},
 	{Command: "capacity disable", Kind: mcpserver.Destructive, Args: mcpArgs(mcpPart, mcpCapacity)},
-	{Command: "app show", Args: mcpArgs(mcpPart)},
-	{Command: "app workflow", Args: mcpArgs(mcpPart)},
-	{Command: "app instances", Args: mcpArgs(mcpPart)},
-	{Command: "app endpoints", Args: mcpArgs(mcpPart)},
+	{Command: "app show", Args: mcpArgs(mcpAppPart)},
+	{Command: "app workflow", Args: mcpArgs(mcpAppPart)},
+	{Command: "app instances", Args: mcpArgs(mcpAppPart)},
+	{Command: "app endpoints", Args: mcpArgs(mcpAppPart)},
 	{Command: "project list"},
 	{Command: "project templates"},
 	{Command: "project create", Kind: mcpserver.Write, Always: []string{"no-fetch"}, Without: []string{"dir"},
@@ -217,9 +220,15 @@ Next:     resource_apply to deploy it again, or resource_delete.`, mcpName),
 			`Deletes the object for good. As in the console, it is refused while the object is deployed in an environment: recycle it first. yes stands for the confirmation of the user: ask them before giving it.
 
 Again:    refused: it no longer exists.`, mcpName),
+		mcpFamily("resource_fields", "fields", mcpserver.Read, mcpPlainKinds,
+			"List the settings an integration, an API object or a messaging object accepts",
+			`Lists the fields of the form of the kind in the console, with their types, their defaults, whether they are required and the values a choice accepts. They are the keys of settings in resource_create and resource_set.
+
+Writes:   nothing.
+Next:     resource_create or resource_set.`),
 		mcpFamily("resource_capacity_set", "capacity set", mcpserver.Write, mcpPlainKinds,
 			"Enable a capacity of an object in the environment, or change its settings",
-			`Enables the capacity for this environment, or replaces its settings, bound to the deploy step of the environment as the console binds it. resource_status lists the capacities of the object.
+			`Enables the capacity for this environment, or replaces its settings, bound to the deploy step of the environment as the console binds it. capacity_list gives the capacities the object can have, capacity_show the settings of one. A capacity that does not exist for the object is refused.
 
 Again:    safe: the settings are replaced.
 Next:     resource_apply.`, mcpName, mcpCapacity),
@@ -253,9 +262,10 @@ func NewSharedMCPServer(version, instructions string, deps func(context.Context,
 		}
 		// The input is the protocol: nobody is there to answer a question.
 		d.Prompt = nil
+		d.MaxWait = mcpMaxWait
 		return commandsFor(d), nil
 	}
-	return mcpserver.Shared(version, instructions, commandsFor(Deps{Version: version}), roots, mcpTools, mcpFamilies())
+	return mcpserver.Shared(version, instructions, commandsFor(Deps{Version: version, MaxWait: mcpMaxWait}), roots, mcpTools, mcpFamilies())
 }
 
 // commandsFor builds the commands again for one tool call, printing to out.
@@ -266,11 +276,15 @@ func commandsFor(d Deps) mcpserver.Root {
 	}
 }
 
+// mcpMaxWait keeps a call within what the applications of agents allow: some cut it at 230 seconds.
+const mcpMaxWait = 3 * time.Minute
+
 // NewMCPServer builds the MCP server of rmia mcp serve over the collaborators of the machine,
 // with the tools that reach its servers over SSH.
 func NewMCPServer(d Deps, instructions string) (*mcp.Server, error) {
 	// The input is the protocol: nobody is there to answer a question.
 	d.Prompt = nil
+	d.MaxWait = mcpMaxWait
 	return mcpserver.New(d.Version, instructions, commandsFor(d), append(append([]mcpserver.Entry{}, mcpTools...), mcpLocalTools...), mcpFamilies())
 }
 

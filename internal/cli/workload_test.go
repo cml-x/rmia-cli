@@ -260,3 +260,19 @@ func TestAnAPIInstanceIsCreatedInItsGroupThroughTheGroup(t *testing.T) {
 		t.Fatalf("create = %+v, out = %q", create, out)
 	}
 }
+
+func TestATopicIsFoundByItsNameWithDotsOrDashes(t *testing.T) {
+	const topic = `{"name":"t1","alias":"","label":"Running","signal":"green","components":[{"name":"orders-created","type":"cms-topic"}]}`
+	for _, name := range []string{"orders.created", "orders-created"} {
+		api := &fakeAPI{answers: map[string]string{
+			"GET /platform/v1/cms-topics/envs/nabc/states":   `{"applications":[` + topic + `]}`,
+			"GET /platform/v1/cms-topics/t1/envs/nabc/state": topic,
+		}}
+		if _, err := runWith(t, depsWith(inProd(), api), "stream", "topic", "apply", name); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := api.last("POST").path; got != "/platform/v1/cms-topics/t1/envs/nabc/apply" {
+			t.Fatalf("%s: path = %s", name, got)
+		}
+	}
+}

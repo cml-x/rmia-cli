@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/cml-x/rmia-cli/internal/auth"
 	"github.com/cml-x/rmia-cli/internal/config"
@@ -67,6 +68,8 @@ type Deps struct {
 	// Prompt asks the person at the terminal; nil when nobody is there to answer: a pipe, a
 	// script, an agent or the MCP server.
 	Prompt Prompter
+	// MaxWait is the longest --wait follows a deployment; 0: as long as asked.
+	MaxWait time.Duration
 
 	// BrowserAuth signs in from the browser, answering on the loopback port given (0: any).
 	BrowserAuth func(port int) Authenticator

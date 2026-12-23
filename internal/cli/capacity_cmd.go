@@ -1,15 +1,70 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 )
 
 var capacityKinds = []string{"service", "link", "policy", "destination"}
+
+// capacityReadKinds adds the objects deployed in the environment, whose capacities are set by
+// their own command: rmia integration capacity set.
+var capacityReadKinds = append(slices.Clone(capacityKinds), workloadParts()...)
+
+// workloadParts names the kinds of objects that have capacities, as in a part: api-gateway.
+func workloadParts() []string {
+	var parts []string
+	for _, k := range partKinds() {
+		parts = append(parts, k.part())
+	}
+	return parts
+}
+
+func partKinds() []workloadKind {
+	kinds := []workloadKind{integrationKind}
+	for _, k := range slices.Concat(apiKinds, streamKinds) {
+		if !k.isGroup {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds
+}
+
+// part is the kind in a part and in the MCP tools: integration, api-gateway, stream-topic.
+func (k workloadKind) part() string {
+	return strings.ReplaceAll(strings.TrimPrefix(k.path, "rmia "), " ", "-")
+}
+
+// capacitiesPath is where the capacities of a part are read.
+func capacitiesPath(ctx context.Context, t target, kind, name string) (string, error) {
+	for _, k := range partKinds() {
+		if k.part() != kind {
+			continue
+		}
+		at, err := k.locate(ctx, t, name)
+		if err != nil {
+			return "", err
+		}
+		component, err := k.componentOf(ctx, t, at)
+		if err != nil {
+			return "", err
+		}
+		return t.path("/platform/v1/%s/%s/envs/%s/components/%s/capacities", at.collection, at.app, t.env, component), nil
+	}
+	return t.path("/cloud/v1/environments/%s/capacities/%s/%s", t.env, kind, name), nil
+}
+
+type capacityOption struct {
+	Value any    `json:"value"`
+	Label string `json:"label"`
+}
 
 type capacityField struct {
 	Key         string `json:"key"`
@@ -18,6 +73,14 @@ type capacityField struct {
 	Type        string `json:"type,omitempty"`
 	Required    bool   `json:"required"`
 	Default     any    `json:"default,omitempty"`
+
+	Options   []capacityOption `json:"options,omitempty"`
+	Min       *float64         `json:"min,omitempty"`
+	Max       *float64         `json:"max,omitempty"`
+	MinLength *int             `json:"minLength,omitempty"`
+	MaxLength *int             `json:"maxLength,omitempty"`
+	Pattern   string           `json:"pattern,omitempty"`
+	Fields    []capacityField  `json:"fields,omitempty"`
 }
 
 type capacityEntry struct {
@@ -25,8 +88,9 @@ type capacityEntry struct {
 	Label       string          `json:"label"`
 	Description string          `json:"description,omitempty"`
 	Enabled     bool            `json:"enabled"`
+	SetFor      string          `json:"setFor,omitempty"`
 	Settings    map[string]any  `json:"settings"`
-	Fields      []capacityField `json:"fields"`
+	Fields      []capacityField `json:"fields,omitempty"`
 }
 
 // partArg reads <kind>/<name>, a part of the environment, the kind being one of kinds.
@@ -63,19 +127,37 @@ func printCapacity(cmd *cobra.Command, capacity capacityEntry) {
 		return
 	}
 	fmt.Fprintln(w, "  fields:")
+	printFields(w, capacity.Fields)
+}
+
+// printFields writes one line per field, those inside a field under its key: limits.cpu.
+func printFields(w io.Writer, fields []capacityField) {
 	tw := table(w)
-	for _, field := range capacity.Fields {
-		required := ""
-		if field.Required {
-			required = "required"
+	var rows func(prefix string, fields []capacityField)
+	rows = func(prefix string, fields []capacityField) {
+		for _, field := range fields {
+			required := ""
+			if field.Required {
+				required = "required"
+			}
+			def := ""
+			if field.Default != nil {
+				data, _ := json.Marshal(field.Default)
+				def = "default " + string(data)
+			}
+			accepted := ""
+			if len(field.Options) > 0 {
+				values := make([]string, 0, len(field.Options))
+				for _, option := range field.Options {
+					values = append(values, fmt.Sprint(option.Value))
+				}
+				accepted = "one of " + strings.Join(values, ", ")
+			}
+			fmt.Fprintf(tw, "    %s\t%s\t%s\t%s\t%s\t%s\n", prefix+field.Key, field.Label, required, def, accepted, field.Description)
+			rows(prefix+field.Key+".", field.Fields)
 		}
-		def := ""
-		if field.Default != nil {
-			data, _ := json.Marshal(field.Default)
-			def = "default " + string(data)
-		}
-		fmt.Fprintf(tw, "    %s\t%s\t%s\t%s\t%s\n", field.Key, field.Label, required, def, field.Description)
 	}
+	rows("", fields)
 	tw.Flush()
 }
 
@@ -84,6 +166,11 @@ const capacityParts = `The part is given as <kind>/<name>:
   link/<link>              a private link
   policy/<policy>          a network policy
   destination/<name>       a destination of the logs`
+
+const capacityReadParts = capacityParts + `
+  integration/<name>       an integration
+  api-gateway/<name>       an object of API Manager; also api-upstream, api-instance, api-auth-gateway
+  stream-cluster/<name>    an object of Event Streams; also stream-user, stream-topic`
 
 func newCapacityCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
@@ -96,7 +183,10 @@ its settings; disabling removes it, as Reset does in the console. A change takes
 the part is applied (rmia service apply, rmia link apply, rmia policy apply, or rmia service
 apply logging for a destination).
 
-` + capacityParts,
+list and show also read the capacities of an integration, an API object or a messaging object.
+Those are set and taken back by the command of the object, such as rmia integration capacity set.
+
+` + capacityReadParts,
 		Example: `  rmia capacity list service/integration-engine
   rmia capacity show service/integration-engine cis-registry
   rmia capacity enable service/integration-engine cis-registry --file registry.json
@@ -115,20 +205,25 @@ func newCapacityListCommand(d Deps) *cobra.Command {
 		Long: `Lists the capacities the part offers, as its page in the console: label, whether it is enabled,
 and its settings. rmia capacity show gives the fields of the form of one.
 
-` + capacityParts + `
+` + capacityReadParts + `
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   nothing.
 Prints:   one line per capacity; with -o json, the capacities with the fields of their forms.`,
 		Example: `  rmia capacity list service/logging
-  rmia capacity list link/erp -o json`,
+  rmia capacity list link/erp -o json
+  rmia capacity list integration/orders`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			kind, name, err := partArg(args[0], capacityKinds)
+			kind, name, err := partArg(args[0], capacityReadKinds)
 			if err != nil {
 				return err
 			}
 			t, err := s.inEnv(cmd.Context(), d)
+			if err != nil {
+				return err
+			}
+			path, err := capacitiesPath(cmd.Context(), t, kind, name)
 			if err != nil {
 				return err
 			}
@@ -137,7 +232,7 @@ Prints:   one line per capacity; with -o json, the capacities with the fields of
 				Component   string          `json:"component"`
 				Capacities  []capacityEntry `json:"capacities"`
 			}
-			if err := t.call(cmd.Context(), http.MethodGet, t.path("/cloud/v1/environments/%s/capacities/%s/%s", t.env, kind, name), nil, &answer); err != nil {
+			if err := t.call(cmd.Context(), http.MethodGet, path, nil, &answer); err != nil {
 				return err
 			}
 			w := cmd.OutOrStdout()
@@ -179,16 +274,17 @@ func newCapacityShowCommand(d Deps) *cobra.Command {
 the console (key, label, whether required, default, description). The keys are those to give
 to rmia capacity enable with --set or in --file.
 
-` + capacityParts + `
+` + capacityReadParts + `
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   nothing.
 Prints:   the capacity and its fields; with -o json, what the platform answered.`,
 		Example: `  rmia capacity show service/integration-engine cis-registry
-  rmia capacity show policy/web np-ingress-rules -o json`,
+  rmia capacity show policy/web np-ingress-rules -o json
+  rmia capacity show integration/orders c-build`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			kind, name, err := partArg(args[0], capacityKinds)
+			kind, name, err := partArg(args[0], capacityReadKinds)
 			if err != nil {
 				return err
 			}
@@ -196,8 +292,12 @@ Prints:   the capacity and its fields; with -o json, what the platform answered.
 			if err != nil {
 				return err
 			}
+			path, err := capacitiesPath(cmd.Context(), t, kind, name)
+			if err != nil {
+				return err
+			}
 			var capacity capacityEntry
-			if err := t.call(cmd.Context(), http.MethodGet, t.path("/cloud/v1/environments/%s/capacities/%s/%s/%s", t.env, kind, name, args[1]), nil, &capacity); err != nil {
+			if err := t.call(cmd.Context(), http.MethodGet, path+t.path("/%s", args[1]), nil, &capacity); err != nil {
 				return err
 			}
 			return out.print(cmd.OutOrStdout(), capacity, func() { printCapacity(cmd, capacity) })

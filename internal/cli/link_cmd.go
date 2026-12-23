@@ -27,6 +27,7 @@ type linkStatus struct {
 	Label                string   `json:"label"`
 	Tone                 string   `json:"tone"`
 	Phase                string   `json:"phase,omitempty"`
+	DeploymentStarted    string   `json:"deploymentStarted,omitempty"`
 	Error                string   `json:"error,omitempty"`
 	AwaitingFromRemote   []string `json:"awaitingFromRemote"`
 	EnvironmentPublicKey string   `json:"environmentPublicKey,omitempty"`
@@ -264,7 +265,7 @@ Next:     rmia link apply <name> --wait 5m.`,
 
 func newLinkApplyCommand(d Deps) *cobra.Command {
 	var s scope
-	var wait waitFlag
+	wait := waitFlag{most: d.MaxWait}
 	cmd := &cobra.Command{
 		Use:   "apply <name>",
 		Short: "Deploy a private link with the workflow of the environment",
@@ -284,6 +285,12 @@ Again:    safe; deploys again what is written.`,
 			if err != nil {
 				return err
 			}
+			var former linkStatus
+			if wait.timeout > 0 {
+				if former, err = readLink(cmd.Context(), t, args[0]); err != nil {
+					return err
+				}
+			}
 			if err := t.call(cmd.Context(), http.MethodPost, t.path("/cloud/v1/environments/%s/links/%s/apply", t.env, args[0]), nil, nil); err != nil {
 				return err
 			}
@@ -292,7 +299,7 @@ Again:    safe; deploys again what is written.`,
 			if err := wait.until(cmd.Context(), func(ctx context.Context) (bool, error) {
 				link, err := readLink(ctx, t, args[0])
 				last = link
-				return err == nil && linkSettled(link.State), err
+				return err == nil && newDeployment(former.DeploymentStarted, link.DeploymentStarted) && linkSettled(link.State), err
 			}); err != nil {
 				return err
 			}

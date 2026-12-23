@@ -46,7 +46,7 @@ func TestRouteInitWritesARouteFromATimerThatLogs(t *testing.T) {
 	if r.ID != "hello" || r.From.URI != routeFrom || len(r.From.Steps) != 2 {
 		t.Fatalf("route = %+v", r)
 	}
-	if r.From.Steps[1]["log"] != "${body}" {
+	if r.From.Steps[1]["log"].(map[string]any)["message"] != "${body}" {
 		t.Fatalf("steps = %+v", r.From.Steps)
 	}
 	if _, err := runWith(t, Deps{}, "route", "init", file); err == nil || !strings.Contains(err.Error(), "exists") {

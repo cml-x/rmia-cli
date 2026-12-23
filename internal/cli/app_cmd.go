@@ -22,7 +22,8 @@ const appParts = `The part is given as <kind>/<name>:
   policy/<policy>          a network policy
   destination/<name>       a destination of the logs
   flow/<name>              a flow of the logs
-  app/<application>        an application of the environment, by its own name`
+  app/<application>        any application of the environment, by its name or its alias: an integration,
+                           an API gateway, a topic…`
 
 const appNeeds = `Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   nothing.`

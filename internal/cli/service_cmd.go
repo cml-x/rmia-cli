@@ -20,6 +20,7 @@ type serviceEntry struct {
 	Component         string `json:"component,omitempty"`
 	SharedApplication bool   `json:"sharedApplication,omitempty"`
 	Phase             string `json:"phase,omitempty"`
+	DeploymentStarted string `json:"deploymentStarted,omitempty"`
 	State             string `json:"state"`
 	Label             string `json:"label"`
 	Tone              string `json:"tone,omitempty"`
@@ -275,7 +276,7 @@ Next:     rmia service apply <service>.`,
 
 func newServiceApplyCommand(d Deps) *cobra.Command {
 	var s scope
-	var wait waitFlag
+	wait := waitFlag{most: d.MaxWait}
 	cmd := &cobra.Command{
 		Use:   "apply <service>",
 		Short: "Deploy a service with the workflow of the environment",
@@ -299,6 +300,12 @@ Again:    safe; deploys again what is written.`,
 			if err != nil {
 				return err
 			}
+			var former serviceEntry
+			if wait.timeout > 0 {
+				if former, err = readService(cmd.Context(), t, key); err != nil {
+					return err
+				}
+			}
 			if err := t.call(cmd.Context(), http.MethodPost, t.path("/cloud/v1/environments/%s/services/%s/apply", t.env, key), nil, nil); err != nil {
 				return err
 			}
@@ -307,7 +314,7 @@ Again:    safe; deploys again what is written.`,
 			if err := wait.until(cmd.Context(), func(ctx context.Context) (bool, error) {
 				entry, err := readService(ctx, t, key)
 				last = entry
-				return err == nil && settled(entry.State), err
+				return err == nil && newDeployment(former.DeploymentStarted, entry.DeploymentStarted) && settled(entry.State), err
 			}); err != nil {
 				return err
 			}

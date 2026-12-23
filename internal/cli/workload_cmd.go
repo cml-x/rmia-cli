@@ -22,7 +22,7 @@ type workloadKind struct {
 	one, many     string // how people call it
 	collection    string // collection of application-service: integrations, api-gateways…
 	groups        string // collection of the groups it can be a component of, or none
-	componentType string // its type of component, when it can be in a group
+	componentType string // its type of component; none for a group
 	console       string // base path of the console app showing it, and answering /api/view
 	view          string // kind asked to that /api/view
 	settings      string // what --file and --set hold
@@ -49,7 +49,9 @@ type appState struct {
 	Signal      string       `json:"signal"`
 	Detail      string       `json:"detail"`
 	Problems    []appProblem `json:"problems"`
-	Components  []struct {
+	// DeploymentStarted is when the last deployment started, which tells one from the next.
+	DeploymentStarted string `json:"deploymentStarted"`
+	Components        []struct {
 		Name   string `json:"name"`
 		Alias  string `json:"alias"`
 		Type   string `json:"type"`
@@ -116,7 +118,7 @@ func (k workloadKind) locate(ctx context.Context, t target, name string) (locate
 		hit := app.Name == name || strings.EqualFold(app.Alias, name)
 		component := ""
 		for _, c := range app.Components {
-			if c.Name == name {
+			if c.Name == name || k.view == "topic" && c.Name == topicComponentName(name) {
 				hit, component = true, c.Name
 			}
 		}
@@ -196,6 +198,10 @@ func (k workloadKind) componentOf(ctx context.Context, t target, at located) (st
 	return "", fmt.Errorf("%s holds no component", at.app)
 }
 
+// topicComponentName is the component of a topic: a component takes no dot, the console writes
+// dashes for them.
+func topicComponentName(topic string) string { return strings.ReplaceAll(topic, ".", "-") }
+
 // requireStreams refuses, as the console does, while RMIA Event Streams is not active.
 func requireStreams(ctx context.Context, t target) error {
 	entry, err := readService(ctx, t, "event-streams")
@@ -259,7 +265,7 @@ func newWorkloadCommand(d Deps, k workloadKind) *cobra.Command {
 	if k.isGroup {
 		cmd.AddCommand(newWorkloadBindCommand(d, k), newWorkloadUnbindCommand(d, k))
 	} else {
-		cmd.AddCommand(newWorkloadSetCommand(d, k), newWorkloadCapacityCommand(d, k))
+		cmd.AddCommand(newWorkloadSetCommand(d, k), newWorkloadFieldsCommand(d, k), newWorkloadCapacityCommand(d, k))
 	}
 	return cmd
 }
@@ -497,7 +503,7 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 	var settings settingsFlags
 	var alias, description, group, cluster string
 	var source integrationSource
-	var apply workloadApply
+	apply := workloadApply{wait: waitFlag{most: d.MaxWait}}
 	use := "create [<name>]"
 	if !k.proposed {
 		use = "create <name>"
@@ -619,6 +625,13 @@ func (a *workloadApply) bind(cmd *cobra.Command) {
 }
 
 func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at located) error {
+	statePath := t.path("/platform/v1/%s/%s/envs/%s/state", at.collection, at.app, t.env)
+	var former appState
+	if a.wait.timeout > 0 {
+		if err := t.call(cmd.Context(), http.MethodGet, statePath, nil, &former); err != nil {
+			return err
+		}
+	}
 	body := map[string]any{"force": a.force}
 	if a.workflow != "" {
 		body["workflow"] = a.workflow
@@ -636,10 +649,11 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 	fmt.Fprintf(w, "Applying %s in %s with %s\n", at, t.env, answer.Workflow)
 	var last appState
 	err := a.wait.until(cmd.Context(), func(ctx context.Context) (bool, error) {
-		if err := t.call(ctx, http.MethodGet, t.path("/platform/v1/%s/%s/envs/%s/state", at.collection, at.app, t.env), nil, &last); err != nil {
+		last = appState{}
+		if err := t.call(ctx, http.MethodGet, statePath, nil, &last); err != nil {
 			return false, err
 		}
-		return last.Signal != "blue", nil
+		return newDeployment(former.DeploymentStarted, last.DeploymentStarted) && last.Signal != "blue", nil
 	})
 	if err != nil {
 		return err
@@ -655,7 +669,7 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 
 func newWorkloadApplyCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
-	var apply workloadApply
+	apply := workloadApply{wait: waitFlag{most: d.MaxWait}}
 	cmd := &cobra.Command{
 		Use:   "apply <name>",
 		Short: "Deploy " + k.a() + " in the environment, as the Apply button does",
@@ -850,13 +864,46 @@ func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 	return cmd
 }
 
+func newWorkloadFieldsCommand(d Deps, k workloadKind) *cobra.Command {
+	var s scope
+	var out outputFlag
+	cmd := &cobra.Command{
+		Use:   "fields",
+		Short: "List the settings " + k.a() + " accepts, with their values",
+		Long: k.longOf("Lists the fields of the form of "+k.a()+" in the console: key, whether required, default, and the\n"+
+			"values a choice accepts. The keys are those to give with --set or in --file.",
+			"rmia login; rmia set-bu.", "nothing.", "one line per field; with -o json, the fields with their types and limits.", "",
+			k.path+" create or "+k.path+" set."),
+		Example: "  " + k.path + " fields\n  " + k.path + " fields -o json",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			t, err := s.inUnit(d)
+			if err != nil {
+				return err
+			}
+			var answer struct {
+				Fields []capacityField `json:"fields"`
+			}
+			if err := t.call(cmd.Context(), http.MethodGet, t.path("/platform/v1/definitions/%s/fields?type=component", k.componentType), nil, &answer); err != nil {
+				return err
+			}
+			w := cmd.OutOrStdout()
+			return out.print(w, answer, func() { printFields(w, answer.Fields) })
+		},
+	}
+	s.bindBusinessUnit(cmd)
+	out.bind(cmd)
+	return cmd
+}
+
 func newWorkloadCapacityCommand(d Deps, k workloadKind) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "capacity",
 		Short: "Set or reset a capacity of " + k.a() + " in the environment",
 		Long: "A capacity adds a behaviour to " + k.a() + " (resources, replicas, headers…). As in the console, it is\n" +
 			"set for one environment and taken into account at the next apply. The capacities " + k.a() + "\n" +
-			"has are listed by " + k.path + " status.",
+			"can have are listed by rmia capacity list " + k.part() + "/<name>, each with its settings by rmia\n" +
+			"capacity show.",
 		Example: "  " + k.path + " capacity set <name> <capacity> --file settings.json\n  " + k.path + " capacity reset <name> <capacity>",
 	}
 	cmd.AddCommand(newWorkloadCapacitySetCommand(d, k), newWorkloadCapacityResetCommand(d, k))
