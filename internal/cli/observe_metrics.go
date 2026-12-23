@@ -300,7 +300,7 @@ func newMetricShowCommand(d Deps, k workloadKind) *cobra.Command {
 				tw := table(w)
 				fmt.Fprintln(tw, "OF\tMIN\tMAX\tMEAN\tLAST")
 				for _, one := range answer.Series {
-					fmt.Fprintf(tw, "%s\t%v\t%v\t%v\t%v\n", orDash(labelsShown(one.Of)), one.Min, one.Max, one.Mean, one.Last)
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", orDash(labelsShown(one.Of)), plainNumber(one.Min), plainNumber(one.Max), plainNumber(one.Mean), plainNumber(one.Last))
 				}
 				tw.Flush()
 			})
@@ -353,3 +353,6 @@ func (o observed) readMetric(ctx context.Context, m metric, from, to time.Time, 
 	}
 	return answer, nil
 }
+
+// plainNumber writes a number without an exponent, however large.
+func plainNumber(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

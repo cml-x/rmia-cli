@@ -84,7 +84,7 @@ message of the last minute can be missing.
 						if r.LastError != nil {
 							last = r.LastError.Time + " " + shortLine(r.LastError.Message, 80)
 						}
-						fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\t%d\t%v\t%s\n", r.ID, r.State, r.Exchanges, r.Failed, r.FailuresHandled, r.Inflight, r.MeanMs, last)
+						fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\t%d\t%v\t%s\n", r.ID, r.State, r.Exchanges, r.Failed, r.FailuresHandled, r.Inflight, plainNumber(r.MeanMs), last)
 					}
 					tw.Flush()
 				}

@@ -95,7 +95,7 @@ func newHealthCommand(d Deps, k workloadKind) *cobra.Command {
 					fmt.Fprintf(w, "  error         %d × %s\n", e.Count, shortLine(e.Message, 140))
 				}
 				for _, u := range answer.Usage {
-					fmt.Fprintf(w, "  usage         %s: mean %v, max %v, last %v %s\n", u.Metric, u.Mean, u.Max, u.Last, u.Unit)
+					fmt.Fprintf(w, "  usage         %s: mean %s, max %s, last %s %s\n", u.Metric, plainNumber(u.Mean), plainNumber(u.Max), plainNumber(u.Last), u.Unit)
 				}
 				for _, note := range answer.Notes {
 					fmt.Fprintf(w, "  %s\n", note)

@@ -487,3 +487,12 @@ func TestEveryReadingOfObserveIsKnownAsOne(t *testing.T) {
 	}
 	t.Logf("%d tools in all", len(served.Tools))
 }
+
+func TestLargeNumbersAreWrittenPlainly(t *testing.T) {
+	if got := plainNumber(24559303); got != "24559303" {
+		t.Error(got)
+	}
+	if got := plainNumber(12.346); got != "12.346" {
+		t.Error(got)
+	}
+}
