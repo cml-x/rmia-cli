@@ -33,10 +33,10 @@ func platformClient() *http.Client {
 	return &http.Client{Timeout: 60 * time.Second, Transport: transport}
 }
 
-// bounded gives what serves at most atOnce calls together, each of at most body bytes; the
-// handlers it wraps share the first limit. A call over it is answered 503 at once, with the time to
-// wait: the agent tries again, and the calls under way keep the memory and the connections they need.
-func bounded(atOnce int, body int64) func(http.Handler) http.Handler {
+// bounded serves at most atOnce calls together, each of at most body bytes. A call over the
+// first limit is answered 503 at once, with the time to wait: the agent tries again, and the
+// calls under way keep the memory and the connections they need.
+func bounded(next http.Handler, atOnce int, body int64) http.Handler {
 	if atOnce <= 0 {
 		atOnce = maxAtOnce
 	}
@@ -44,18 +44,16 @@ func bounded(atOnce int, body int64) func(http.Handler) http.Handler {
 		body = maxBody
 	}
 	slots := make(chan struct{}, atOnce)
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				w.Header().Set("Retry-After", strconv.Itoa(busyFor))
-				http.Error(w, "the server is busy: try again in a moment", http.StatusServiceUnavailable)
-				return
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, body)
-			next.ServeHTTP(w, r)
-		})
-	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			w.Header().Set("Retry-After", strconv.Itoa(busyFor))
+			http.Error(w, "the server is busy: try again in a moment", http.StatusServiceUnavailable)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, body)
+		next.ServeHTTP(w, r)
+	})
 }

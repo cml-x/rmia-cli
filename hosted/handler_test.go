@@ -9,14 +9,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/cml-x/rmia-cli/internal/mcpserver"
 )
 
 // platformOf stands for the console, the sign-in service and the API of a region. It knows one
@@ -176,12 +175,12 @@ func TestWithoutATokenTheAgentIsToldWhereToSignIn(t *testing.T) {
 		}
 		resp.Body.Close()
 		challenge := resp.Header.Get("WWW-Authenticate")
-		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(challenge, server.URL+metadataOf(Path)) {
+		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(challenge, server.URL+metadataPath) {
 			t.Errorf("%s: %d, WWW-Authenticate = %q", name, resp.StatusCode, challenge)
 		}
 	}
 
-	resp, err := http.Get(server.URL + metadataOf(Path))
+	resp, err := http.Get(server.URL + metadataPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +325,7 @@ func TestAnApplicationSignsTheUserInThroughTheServer(t *testing.T) {
 	var metadata struct {
 		Servers []string `json:"authorization_servers"`
 	}
-	resp, err := http.Get(server.URL + metadataOf(Path))
+	resp, err := http.Get(server.URL + metadataPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +583,7 @@ func TestThePagesCarryTheIconOfThePlatform(t *testing.T) {
 func TestEveryAddressOfTheServerIsUnderItsPath(t *testing.T) {
 	p := newPlatform(t)
 	server := brokered(t, p)
-	for _, address := range []string{metadataOf(Path), Path + wellKnown + metadataName, authorizationServerPath, Path + wellKnown + authorizationServerName, healthPath, iconPath} {
+	for _, address := range []string{metadataPath, Path + wellKnown + metadataName, authorizationServerPath, Path + wellKnown + authorizationServerName, healthPath, iconPath} {
 		resp, err := http.Get(server.URL + address)
 		if err != nil {
 			t.Fatal(err)
@@ -632,42 +631,84 @@ func TestEveryAddressOfTheServerIsUnderItsPath(t *testing.T) {
 	}
 }
 
-func TestEachServerIsServedAtItsPathWithTheSameSignIn(t *testing.T) {
+func TestTheAddressChoosesTheToolsAnnounced(t *testing.T) {
 	p := newPlatform(t)
-	server := brokered(t, p)
-	for _, served := range append(mcpserver.Servers(), mcpserver.All) {
-		address := server.URL + served.Path()
-		resp, err := http.Post(address, "application/json", strings.NewReader(`{}`))
+	server := hostedOn(t, p)
+	names := func(address string) map[string]bool {
+		t.Helper()
+		agent, err := agentAt(t, address, goodToken)
+		if err != nil {
+			t.Fatalf("%s: %v", address, err)
+		}
+		listed, err := agent.ListTools(context.Background(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
-		if challenge := resp.Header.Get("WWW-Authenticate"); resp.StatusCode != http.StatusUnauthorized || !strings.Contains(challenge, server.URL+metadataOf(served.Path())+`"`) {
-			t.Errorf("%s answered %d, %q", served.Path(), resp.StatusCode, challenge)
+		found := map[string]bool{"named " + agent.InitializeResult().ServerInfo.Name: true}
+		for _, tool := range listed.Tools {
+			found[tool.Name] = true
 		}
-		for _, found := range []string{metadataOf(served.Path()), served.Path() + wellKnown + metadataName} {
-			resp, err := http.Get(server.URL + found)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var metadata struct {
-				Resource string   `json:"resource"`
-				SignIn   []string `json:"authorization_servers"`
-			}
-			_ = json.NewDecoder(resp.Body).Decode(&metadata)
-			resp.Body.Close()
-			if metadata.Resource != address || len(metadata.SignIn) != 1 || metadata.SignIn[0] != server.URL+Path {
-				t.Errorf("%s = %+v", found, metadata)
+		return found
+	}
+	for query, want := range map[string][]string{
+		"":                                {"named rmia", "project_list", "resource_list", "cluster_list", "resource_apply"},
+		"?toolsets=projects":              {"named rmia-projects", "project_list"},
+		"?toolsets=projects,operations":   {"named rmia", "project_list", "resource_list", "resource_apply"},
+		"?toolsets=infra&readonly=true":   {"named rmia-infra", "cluster_list"},
+		"?toolsets=projects%2Coperations": {"named rmia", "project_list", "resource_list", "resource_apply"},
+		"?readonly=true":                  {"named rmia", "project_list", "resource_list", "cluster_list"},
+	} {
+		found := names(server.URL + Path + query)
+		if !found["whoami"] || !found["bu_list"] || !found["env_list"] {
+			t.Errorf("%q lacks a common tool", query)
+		}
+		for _, name := range []string{"named rmia", "named rmia-projects", "named rmia-infra", "project_list", "resource_list", "cluster_list", "resource_apply"} {
+			if found[name] != slices.Contains(want, name) {
+				t.Errorf("%q: %s is %v", query, name, found[name])
 			}
 		}
+	}
+}
 
-		session, err := agentAt(t, address, goodToken)
+func TestTheHeaderChoosesTheToolsUnlessTheAddressDoes(t *testing.T) {
+	server := hostedOn(t, newPlatform(t))
+	for query, want := range map[string]string{"": "rmia-operations", "?toolsets=infra": "rmia-infra"} {
+		body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+		request, _ := http.NewRequest(http.MethodPost, server.URL+Path+query, strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+goodToken)
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		request.Header.Set("X-RMIA-Toolsets", "operations")
+		resp, err := http.DefaultClient.Do(request)
 		if err != nil {
-			t.Fatalf("%s: %v", served.Path(), err)
+			t.Fatal(err)
 		}
-		if name := session.InitializeResult().ServerInfo.Name; name != served.Name() {
-			t.Errorf("%s is named %s", served.Path(), name)
+		answer, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if !strings.Contains(string(answer), `"name":"`+want+`"`) {
+			t.Errorf("%q answered %s", query, answer)
 		}
-		_ = session.Close()
+	}
+}
+
+func TestAnUnknownToolsetIsRefusedWithTheValidOnes(t *testing.T) {
+	server := hostedOn(t, newPlatform(t))
+	for query, want := range map[string]string{
+		"?toolsets=projects,common": "projects, operations, infra",
+		"?toolsets=projets":         "projects, operations, infra",
+		"?readonly=oui":             "true or false",
+	} {
+		resp, err := http.Post(server.URL+Path+query, "application/json", strings.NewReader(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer struct {
+			Error struct{ Message string }
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&answer)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(answer.Error.Message, want) {
+			t.Errorf("%q answered %d, %q", query, resp.StatusCode, answer.Error.Message)
+		}
 	}
 }

@@ -131,15 +131,18 @@ as `integration` or `stream-topic`. A tool that deletes or undeploys is marked a
 that the application can ask first. The commands of `rmia remote`, which open an SSH access
 to a server, and `cluster create` are never served to an agent.
 
-The hosted server also divides the same tools between three smaller servers, for an application
-that needs only one part:
+The tools are in three groups. On the hosted server, `?toolsets=` in the address announces the
+groups named, separated by commas, and all of them without it:
 
 | Address | Tools |
 |---|---|
-| `/projects/mcp` | The code of the projects: files, releases, templates, the Camel catalog |
-| `/operations/mcp` | What runs in an environment: integrations, API objects, messaging objects, configurations |
-| `/infra/mcp` | The environments themselves: clusters, targets, services, capacities, links, policies, log routing |
 | `/mcp` | All of them |
+| `/mcp?toolsets=projects` | The code of the projects: files, releases, templates, the Camel catalog |
+| `/mcp?toolsets=operations` | What runs in an environment: integrations, API objects, messaging objects, configurations |
+| `/mcp?toolsets=infra` | The environments themselves: clusters, targets, services, capacities, links, policies, log routing |
+
+`readonly=true` keeps only the tools that read. A client that drops the parameters of an address
+sends the header `X-RMIA-Toolsets` instead.
 
 Every tool acts through the API of the platform and nothing else. Signing in, the context of the machine (`set-bu`, `set-env`, `remote use`)
 and the commands that work on the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;

@@ -72,87 +72,87 @@ Writes:   nothing.
 Next:     write the route, then resource_create, or project_write for a project.`
 
 // mcpTools and mcpFamilies are the one list of the tools an agent reaches through MCP, each with
-// the server it belongs to: rmia mcp serve and the hosted server both read it. A tool acts through
+// the group it belongs to: rmia mcp serve and the hosted server both read it. A tool acts through
 // the API of the platform and nothing else. Left out: the commands of rmia remote, which open an
 // SSH access to a server and are for a person only, and cluster create, which reads a kubeconfig of
 // the machine; those that read or write a folder of the machine (project create is served without
 // its files, and project write takes them from the call); those that sign in or change the context
 // of the machine; and those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
-	{Command: "whoami", Server: mcpserver.Common},
-	{Command: "bu list", Server: mcpserver.Common},
-	{Command: "bu create", Server: mcpserver.Infra, Kind: mcpserver.Write, Without: []string{"use"},
+	{Command: "whoami", Toolset: mcpserver.Common},
+	{Command: "bu list", Toolset: mcpserver.Common},
+	{Command: "bu create", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Without: []string{"use"},
 		Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the business unit, 12 characters at most, written in capitals"})},
-	{Command: "cluster list", Server: mcpserver.Infra},
-	{Command: "cluster delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the cluster, as cluster_list gives it"})},
-	{Command: "target list", Server: mcpserver.Infra},
-	{Command: "target create", Server: mcpserver.Infra, Kind: mcpserver.Write},
-	{Command: "target delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "target", Description: "the target, by its name or its alias, as target_list gives it"})},
-	{Command: "env list", Server: mcpserver.Common},
-	{Command: "env status", Server: mcpserver.Operations},
-	{Command: "env create", Server: mcpserver.Infra, Kind: mcpserver.Write, Without: []string{"use"}},
-	{Command: "env delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "environment", Description: "the environment, by its name or its alias, as env_list gives it"})},
-	{Command: "service list", Server: mcpserver.Infra},
-	{Command: "service status", Server: mcpserver.Infra, Args: mcpArgs(mcpService)},
-	{Command: "service activate", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
-	{Command: "service set", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
-	{Command: "service apply", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
-	{Command: "service recycle", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
-	{Command: "service delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
-	{Command: "link list", Server: mcpserver.Infra},
-	{Command: "link status", Server: mcpserver.Infra, Args: mcpArgs(mcpLink)},
-	{Command: "link create", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the private link"})},
-	{Command: "link apply", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpLink)},
-	{Command: "link delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpLink)},
-	{Command: "policy list", Server: mcpserver.Infra},
-	{Command: "policy status", Server: mcpserver.Infra, Args: mcpArgs(mcpPolicy)},
-	{Command: "policy create", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the network policy"})},
-	{Command: "policy rules", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpPolicy, mcpserver.Arg{Name: "direction", Description: "ingress for the incoming rules, egress for the outgoing ones"})},
-	{Command: "policy apply", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpPolicy)},
-	{Command: "policy delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpPolicy)},
-	{Command: "log destination list", Server: mcpserver.Infra},
-	{Command: "log destination create", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "kind", Description: "the kind of destination; default keeps the logs on the platform"})},
-	{Command: "log flow list", Server: mcpserver.Infra},
-	{Command: "log flow create", Server: mcpserver.Infra, Kind: mcpserver.Write},
-	{Command: "log destination delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the destination of the logs"})},
-	{Command: "log flow delete", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the flow of logs"})},
-	{Command: "capacity list", Server: mcpserver.Infra, Args: mcpArgs(mcpReadPart)},
-	{Command: "capacity show", Server: mcpserver.Infra, Args: mcpArgs(mcpReadPart, mcpCapacity)},
-	{Command: "capacity enable", Server: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpPart, mcpCapacity)},
-	{Command: "capacity disable", Server: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpPart, mcpCapacity)},
-	{Command: "app show", Server: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
-	{Command: "app workflow", Server: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
-	{Command: "app instances", Server: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
-	{Command: "app endpoints", Server: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
-	{Command: "app revisions", Server: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
-	{Command: "app deployments", Server: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
-	{Command: "app deployment", Server: mcpserver.Operations, Args: mcpArgs(mcpAppPart, mcpserver.Arg{Name: "deployment", Description: "the name of the deployment, as app_deployments gives it"})},
-	{Command: "project list", Server: mcpserver.Projects},
-	{Command: "project templates", Server: mcpserver.Projects},
-	{Command: "project create", Server: mcpserver.Projects, Kind: mcpserver.Write, Always: []string{"no-fetch"}, Without: []string{"dir"},
+	{Command: "cluster list", Toolset: mcpserver.Infra},
+	{Command: "cluster delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the cluster, as cluster_list gives it"})},
+	{Command: "target list", Toolset: mcpserver.Infra},
+	{Command: "target create", Toolset: mcpserver.Infra, Kind: mcpserver.Write},
+	{Command: "target delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "target", Description: "the target, by its name or its alias, as target_list gives it"})},
+	{Command: "env list", Toolset: mcpserver.Common},
+	{Command: "env status", Toolset: mcpserver.Operations},
+	{Command: "env create", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Without: []string{"use"}},
+	{Command: "env delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "environment", Description: "the environment, by its name or its alias, as env_list gives it"})},
+	{Command: "service list", Toolset: mcpserver.Infra},
+	{Command: "service status", Toolset: mcpserver.Infra, Args: mcpArgs(mcpService)},
+	{Command: "service activate", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
+	{Command: "service set", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
+	{Command: "service apply", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpService)},
+	{Command: "service recycle", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
+	{Command: "service delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpService)},
+	{Command: "link list", Toolset: mcpserver.Infra},
+	{Command: "link status", Toolset: mcpserver.Infra, Args: mcpArgs(mcpLink)},
+	{Command: "link create", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the private link"})},
+	{Command: "link apply", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpLink)},
+	{Command: "link delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpLink)},
+	{Command: "policy list", Toolset: mcpserver.Infra},
+	{Command: "policy status", Toolset: mcpserver.Infra, Args: mcpArgs(mcpPolicy)},
+	{Command: "policy create", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the network policy"})},
+	{Command: "policy rules", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpPolicy, mcpserver.Arg{Name: "direction", Description: "ingress for the incoming rules, egress for the outgoing ones"})},
+	{Command: "policy apply", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpPolicy)},
+	{Command: "policy delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpPolicy)},
+	{Command: "log destination list", Toolset: mcpserver.Infra},
+	{Command: "log destination create", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpserver.Arg{Name: "kind", Description: "the kind of destination; default keeps the logs on the platform"})},
+	{Command: "log flow list", Toolset: mcpserver.Infra},
+	{Command: "log flow create", Toolset: mcpserver.Infra, Kind: mcpserver.Write},
+	{Command: "log destination delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the destination of the logs"})},
+	{Command: "log flow delete", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the flow of logs"})},
+	{Command: "capacity list", Toolset: mcpserver.Infra, Args: mcpArgs(mcpReadPart)},
+	{Command: "capacity show", Toolset: mcpserver.Infra, Args: mcpArgs(mcpReadPart, mcpCapacity)},
+	{Command: "capacity enable", Toolset: mcpserver.Infra, Kind: mcpserver.Write, Args: mcpArgs(mcpPart, mcpCapacity)},
+	{Command: "capacity disable", Toolset: mcpserver.Infra, Kind: mcpserver.Destructive, Args: mcpArgs(mcpPart, mcpCapacity)},
+	{Command: "app show", Toolset: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
+	{Command: "app workflow", Toolset: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
+	{Command: "app instances", Toolset: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
+	{Command: "app endpoints", Toolset: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
+	{Command: "app revisions", Toolset: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
+	{Command: "app deployments", Toolset: mcpserver.Operations, Args: mcpArgs(mcpAppPart)},
+	{Command: "app deployment", Toolset: mcpserver.Operations, Args: mcpArgs(mcpAppPart, mcpserver.Arg{Name: "deployment", Description: "the name of the deployment, as app_deployments gives it"})},
+	{Command: "project list", Toolset: mcpserver.Projects},
+	{Command: "project templates", Toolset: mcpserver.Projects},
+	{Command: "project create", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Always: []string{"no-fetch"}, Without: []string{"dir"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the project: lowercase, starting with a letter or a digit, then letters, digits, dashes, dots and underscores, 100 characters at most"}),
 		Description: mcpProjectCreate},
-	{Command: "project files", Server: mcpserver.Projects, Args: mcpArgs(mcpProject)},
-	{Command: "project read", Server: mcpserver.Projects, Args: mcpArgs(mcpProject, mcpserver.Arg{Name: "path", Description: "the path of the file in the project, as project_files gives it"})},
-	{Command: "project write", Server: mcpserver.Projects, Kind: mcpserver.Destructive, Trees: []string{"file"}, Args: mcpArgs(mcpProject), Description: mcpProjectWrite},
-	{Command: "project releases", Server: mcpserver.Projects, Args: mcpArgs(mcpProject)},
-	{Command: "project release", Server: mcpserver.Projects, Kind: mcpserver.Write, Without: []string{"notes-file"}, Args: mcpArgs(mcpProject)},
-	{Command: "route init", Server: mcpserver.Projects, Always: []string{"print"},
+	{Command: "project files", Toolset: mcpserver.Projects, Args: mcpArgs(mcpProject)},
+	{Command: "project read", Toolset: mcpserver.Projects, Args: mcpArgs(mcpProject, mcpserver.Arg{Name: "path", Description: "the path of the file in the project, as project_files gives it"})},
+	{Command: "project write", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Trees: []string{"file"}, Args: mcpArgs(mcpProject), Description: mcpProjectWrite},
+	{Command: "project releases", Toolset: mcpserver.Projects, Args: mcpArgs(mcpProject)},
+	{Command: "project release", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Without: []string{"notes-file"}, Args: mcpArgs(mcpProject)},
+	{Command: "route init", Toolset: mcpserver.Projects, Always: []string{"print"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "file", Description: "the name of the file the route is meant for, such as hello.yaml: it gives the id of the route", Optional: true}),
 		Description: mcpRouteInit},
-	{Command: "project catalog list", Server: mcpserver.Projects, Text: true, Without: []string{"catalog-url", "refresh"}, Description: mcpCatalogList},
-	{Command: "project catalog show", Server: mcpserver.Projects, Text: true, Without: []string{"catalog-url", "refresh"},
+	{Command: "project catalog list", Toolset: mcpserver.Projects, Text: true, Without: []string{"catalog-url", "refresh"}, Description: mcpCatalogList},
+	{Command: "project catalog show", Toolset: mcpserver.Projects, Text: true, Without: []string{"catalog-url", "refresh"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the component, kamelet or processor, as project_catalog_list gives it"}),
 		Description: mcpCatalogShow},
-	{Command: "project delete", Server: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpProject)},
-	{Command: "secret templates", Server: mcpserver.Operations},
-	{Command: "secret template", Server: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},
-	{Command: "secret list", Server: mcpserver.Operations},
-	{Command: "secret show", Server: mcpserver.Operations, Args: mcpArgs(mcpSecret)},
-	{Command: "secret distributions", Server: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of one configuration, to keep its distributions only", Optional: true})},
-	{Command: "secret distribute", Server: mcpserver.Operations, Kind: mcpserver.Write, Args: mcpArgs(mcpSecret)},
-	{Command: "secret undistribute", Server: mcpserver.Operations, Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
-	{Command: "secret delete", Server: mcpserver.Operations, Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
+	{Command: "project delete", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpProject)},
+	{Command: "secret templates", Toolset: mcpserver.Operations},
+	{Command: "secret template", Toolset: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},
+	{Command: "secret list", Toolset: mcpserver.Operations},
+	{Command: "secret show", Toolset: mcpserver.Operations, Args: mcpArgs(mcpSecret)},
+	{Command: "secret distributions", Toolset: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of one configuration, to keep its distributions only", Optional: true})},
+	{Command: "secret distribute", Toolset: mcpserver.Operations, Kind: mcpserver.Write, Args: mcpArgs(mcpSecret)},
+	{Command: "secret undistribute", Toolset: mcpserver.Operations, Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
+	{Command: "secret delete", Toolset: mcpserver.Operations, Kind: mcpserver.Destructive, Args: mcpArgs(mcpSecret)},
 }
 
 // The objects deployed in an environment share their commands: one tool serves a command for
@@ -183,7 +183,7 @@ func mcpFamily(name, verb string, kind mcpserver.Kind, kinds []mcpserver.Member,
 		members = append(members, mcpserver.Member{Value: k.Value, Command: k.Command + " " + verb})
 	}
 	return mcpserver.Family{
-		Server: mcpserver.Operations, Name: name, Title: title, Description: description, Kind: kind,
+		Toolset: mcpserver.Operations, Name: name, Title: title, Description: description, Kind: kind,
 		KindDescription: mcpKindsAre, Args: args, Members: members,
 	}
 }
@@ -224,7 +224,7 @@ Next:     resource_apply.`, mcpName)
 		`Takes an integration group or an API group out of the environment, as the Remove environment entry of the console: what it runs there is removed with it. Ask the user first.
 
 Again:    refused: it is not bound.`, mcpName)
-	bind.Server, unbind.Server = mcpserver.Infra, mcpserver.Infra
+	bind.Toolset, unbind.Toolset = mcpserver.Infra, mcpserver.Infra
 	return []mcpserver.Family{
 		mcpFamily("resource_list", "list", mcpserver.Read, mcpKinds,
 			"List the integrations, the API objects or the messaging objects of the environment",
@@ -289,9 +289,10 @@ Next:     resource_apply.`, mcpName, mcpCapacity),
 	}
 }
 
-// NewSharedMCPServer builds one MCP server, with the tools of served, for every caller of the hosted
-// server. The tools are read once from the commands; each call runs over the collaborators deps gives for its caller.
-func NewSharedMCPServer(version string, served mcpserver.Server, deps func(context.Context, *mcp.CallToolRequest) (Deps, error)) (*mcp.Server, error) {
+// NewSharedMCPServer builds one MCP server for every caller of the hosted server. The tools are
+// read once from the commands; a caller is shown those chosen reads from its request, and each
+// call runs over the collaborators deps gives for its caller.
+func NewSharedMCPServer(version string, chosen func(mcp.Request) mcpserver.Selection, deps func(context.Context, *mcp.CallToolRequest) (Deps, error)) (*mcp.Server, error) {
 	roots := func(ctx context.Context, req *mcp.CallToolRequest) (mcpserver.Root, error) {
 		d, err := deps(ctx, req)
 		if err != nil {
@@ -302,7 +303,7 @@ func NewSharedMCPServer(version string, served mcpserver.Server, deps func(conte
 		d.MaxWait = mcpMaxWait
 		return commandsFor(d), nil
 	}
-	return mcpserver.Shared(version, served, commandsFor(Deps{Version: version, MaxWait: mcpMaxWait}), roots, mcpTools, mcpFamilies())
+	return mcpserver.Shared(version, chosen, commandsFor(Deps{Version: version, MaxWait: mcpMaxWait}), roots, mcpTools, mcpFamilies())
 }
 
 // commandsFor builds the commands again for one tool call, printing to out.
@@ -316,13 +317,13 @@ func commandsFor(d Deps) mcpserver.Root {
 // mcpMaxWait keeps a call within what the applications of agents allow: some cut it at 230 seconds.
 const mcpMaxWait = 3 * time.Minute
 
-// NewMCPServer builds the MCP server of rmia mcp serve, with the tools of served, over the
+// NewMCPServer builds the MCP server of rmia mcp serve, with the tools of asked, over the
 // collaborators of the machine.
-func NewMCPServer(d Deps, served mcpserver.Server) (*mcp.Server, error) {
+func NewMCPServer(d Deps, asked mcpserver.Selection) (*mcp.Server, error) {
 	// The input is the protocol: nobody is there to answer a question.
 	d.Prompt = nil
 	d.MaxWait = mcpMaxWait
-	return mcpserver.New(d.Version, served, commandsFor(d), mcpTools, mcpFamilies())
+	return mcpserver.New(d.Version, asked, commandsFor(d), mcpTools, mcpFamilies())
 }
 
 func newMCPCommand(d Deps) *cobra.Command {
@@ -368,7 +369,7 @@ Again:    safe; each application starts its own server.`,
 		Example: "  rmia mcp serve",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			server, err := NewMCPServer(d, mcpserver.All)
+			server, err := NewMCPServer(d, mcpserver.Selection{})
 			if err != nil {
 				return err
 			}

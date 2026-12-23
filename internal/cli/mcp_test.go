@@ -17,7 +17,7 @@ import (
 // agentOf connects a client to the MCP server of rmia, as an agent's application does.
 func agentOf(t *testing.T, d Deps) *mcp.ClientSession {
 	t.Helper()
-	server, err := NewMCPServer(d, mcpserver.All)
+	server, err := NewMCPServer(d, mcpserver.Selection{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,59 +308,72 @@ func toolsOf(t *testing.T, server *mcp.Server, err error) map[string]*mcp.Tool {
 }
 
 func TestMCPNeverServesAnAccessToAServer(t *testing.T) {
-	for _, served := range append(mcpserver.Servers(), mcpserver.All) {
-		local, err := NewMCPServer(Deps{}, served)
-		for name := range toolsOf(t, local, err) {
-			if strings.HasPrefix(name, "remote") || name == "cluster_create" {
-				t.Errorf("%s serves %s", served.Name(), name)
-			}
+	local, err := NewMCPServer(Deps{}, mcpserver.Selection{})
+	for name := range toolsOf(t, local, err) {
+		if strings.HasPrefix(name, "remote") || name == "cluster_create" {
+			t.Errorf("%s is served", name)
 		}
 	}
 }
 
-func TestMCPDividesTheToolsBetweenTheServers(t *testing.T) {
-	local, err := NewMCPServer(Deps{}, mcpserver.All)
-	all := toolsOf(t, local, err)
-	common := []string{"whoami", "bu_list", "env_list"}
-	holders := map[string]int{}
-	for _, served := range mcpserver.Servers() {
-		local, err := NewMCPServer(Deps{}, served)
+func TestMCPAnnouncesTheToolsOfTheGroupsAskedFor(t *testing.T) {
+	declared := map[string]mcpserver.Toolset{}
+	kinds := map[string]mcpserver.Kind{}
+	for _, e := range mcpTools {
+		declared[e.Name()], kinds[e.Name()] = e.Toolset, e.Kind
+	}
+	for _, f := range mcpFamilies() {
+		declared[f.Name], kinds[f.Name] = f.Toolset, f.Kind
+	}
+	for _, name := range []string{"whoami", "bu_list", "env_list"} {
+		if declared[name] != mcpserver.Common {
+			t.Errorf("%s is not common", name)
+		}
+	}
+	for _, asked := range []mcpserver.Selection{
+		{},
+		{Toolsets: []mcpserver.Toolset{mcpserver.Projects}},
+		{Toolsets: []mcpserver.Toolset{mcpserver.Operations}},
+		{Toolsets: []mcpserver.Toolset{mcpserver.Infra}},
+		{Toolsets: []mcpserver.Toolset{mcpserver.Projects, mcpserver.Operations}},
+		{ReadOnly: true},
+		{Toolsets: []mcpserver.Toolset{mcpserver.Operations}, ReadOnly: true},
+	} {
+		want := map[string]bool{}
+		for name, set := range declared {
+			in := set == mcpserver.Common || len(asked.Toolsets) == 0 || slices.Contains(asked.Toolsets, set)
+			if in && (!asked.ReadOnly || kinds[name] == mcpserver.Read) {
+				want[name] = true
+			}
+		}
+		local, err := NewMCPServer(Deps{}, asked)
 		onMachine := toolsOf(t, local, err)
-		shared, err := NewSharedMCPServer("test", served, func(context.Context, *mcp.CallToolRequest) (Deps, error) { return Deps{}, nil })
+		shared, err := NewSharedMCPServer("test", func(mcp.Request) mcpserver.Selection { return asked }, func(context.Context, *mcp.CallToolRequest) (Deps, error) { return Deps{}, nil })
 		hosted := toolsOf(t, shared, err)
-		if len(onMachine) != len(hosted) {
-			t.Errorf("%s: %d tools on the machine, %d hosted", served.Name(), len(onMachine), len(hosted))
+		if len(onMachine) != len(want) || len(hosted) != len(want) {
+			t.Errorf("%+v: %d tools on the machine and %d hosted, want %d", asked, len(onMachine), len(hosted), len(want))
 		}
-		for name := range onMachine {
-			if hosted[name] == nil {
-				t.Errorf("%s: %s is not hosted", served.Name(), name)
-			}
-			holders[name]++
-		}
-		for _, name := range common {
-			if onMachine[name] == nil {
-				t.Errorf("%s has no %s", served.Name(), name)
+		for name := range want {
+			if onMachine[name] == nil || hosted[name] == nil {
+				t.Errorf("%+v: %s is missing", asked, name)
 			}
 		}
-	}
-	for name := range all {
-		want := 1
-		if slices.Contains(common, name) {
-			want = len(mcpserver.Servers())
-		}
-		if holders[name] != want {
-			t.Errorf("%s is on %d servers, not %d", name, holders[name], want)
-		}
-	}
-	if len(holders) != len(all) {
-		t.Errorf("%d tools on the servers, %d in all", len(holders), len(all))
 	}
 }
 
-func TestMCPNamesTheToolsOfTheOtherServers(t *testing.T) {
-	local, err := NewMCPServer(Deps{}, mcpserver.Infra)
-	bind := toolsOf(t, local, err)["group_bind"]
-	if bind == nil || !strings.Contains(bind.Description, "resource_apply") {
-		t.Fatalf("group_bind = %+v", bind)
+func TestMCPDoesNotRunAToolItDoesNotAnnounce(t *testing.T) {
+	api := &fakeAPI{}
+	for name, asked := range map[string]mcpserver.Selection{
+		"the group operations": {Toolsets: []mcpserver.Toolset{mcpserver.Projects}},
+		"only reads":           {ReadOnly: true},
+	} {
+		server, err := NewMCPServer(depsWith(inProd(), api), asked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, failed := callText(t, connected(t, server), "resource_apply", map[string]any{"kind": "integration", "name": "orders"})
+		if !failed || !strings.Contains(text, name) || len(api.calls) != 0 {
+			t.Errorf("%+v answered %q, with %d calls", asked, text, len(api.calls))
+		}
 	}
 }

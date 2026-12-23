@@ -40,10 +40,10 @@ type Arg struct {
 // Entry exposes one command, given by its path without rmia, such as "service status".
 type Entry struct {
 	Command string
-	// Server is the server the tool belongs to, or Common.
-	Server Server
-	Kind   Kind
-	Args   []Arg
+	// Toolset is the group of the tool, or Common.
+	Toolset Toolset
+	Kind    Kind
+	Args    []Arg
 	// Files are the options that take the path of a file. The agent gives each file as a name
 	// and a content, written to a temporary folder for the time of the call.
 	Files []string
@@ -66,8 +66,8 @@ func (e Entry) Name() string { return strings.Join(strings.Fields(e.Command), "_
 // Family exposes as one tool the same command of several kinds of objects, such as the status
 // of an integration, of an API gateway and of a topic. The input says which kind is meant.
 type Family struct {
-	// Server is the server the tool belongs to, or Common.
-	Server                   Server
+	// Toolset is the group of the tool, or Common.
+	Toolset                  Toolset
 	Name, Title, Description string
 	Kind                     Kind
 	// KindDescription says what each kind is.
@@ -97,27 +97,26 @@ const (
 // tree of its caller, read from the request.
 type Roots func(ctx context.Context, req *mcp.CallToolRequest) (Root, error)
 
-// New builds a server with the tools of served, one per entry and one per family. Every call runs
+// New builds a server with the tools of asked, one per entry and one per family. Every call runs
 // in the tree of root, on the machine of the user.
-func New(version string, served Server, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
-	return build(version, served, root, func(context.Context, *mcp.CallToolRequest) (Root, error) { return root, nil }, entries, families, false)
+func New(version string, asked Selection, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
+	return build(version, func(mcp.Request) Selection { return asked }, root, func(context.Context, *mcp.CallToolRequest) (Root, error) { return root, nil }, entries, families, false)
 }
 
 // Shared builds one server for many callers, reached over HTTP. The tools are read once, from
 // the tree of shape, which runs nothing; a call runs in the tree roots gives for it. Its callers
-// have no rmia set-bu nor set-env: the answers do not send them there.
-func Shared(version string, served Server, shape Root, roots Roots, entries []Entry, families []Family) (*mcp.Server, error) {
-	return build(version, served, shape, roots, entries, families, true)
+// have no rmia set-bu nor set-env: the answers do not send them there. chosen reads what a
+// request asks to be shown.
+func Shared(version string, chosen func(mcp.Request) Selection, shape Root, roots Roots, entries []Entry, families []Family) (*mcp.Server, error) {
+	return build(version, chosen, shape, roots, entries, families, true)
 }
 
-func build(version string, served Server, shape Root, roots Roots, entries []Entry, families []Family, hosted bool) (*mcp.Server, error) {
+func build(version string, chosen func(mcp.Request) Selection, shape Root, roots Roots, entries []Entry, families []Family, hosted bool) (*mcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
-	server := mcp.NewServer(
-		&mcp.Implementation{Name: served.Name(), Title: served.Title(), Version: version},
-		&mcp.ServerOptions{Instructions: served.instructions(hosted)},
-	)
+	identity := mcp.Implementation{Name: "rmia", Title: "RMIA Platform", Version: version}
+	server := mcp.NewServer(&identity, nil)
 	tree := shape(io.Discard, "")
 	tools := make([]*tool, 0, len(entries)+len(families))
 	named := commands{}
@@ -139,17 +138,14 @@ func build(version string, served Server, shape Root, roots Roots, entries []Ent
 			named[m.Command] = command{tool: t, member: t.members[i]}
 		}
 	}
-	// The answers name the tools of the other servers too: named holds them all.
 	for _, t := range tools {
-		if !t.server.known() {
-			return nil, fmt.Errorf("mcp tool %q: no server is given for it", t.name)
-		}
-		if !served.offers(t.server) {
-			continue
+		if t.toolset != Common && !slices.Contains(Toolsets(), t.toolset) {
+			return nil, fmt.Errorf("mcp tool %q: no toolset is given for it", t.name)
 		}
 		t.hosted, t.commands = hosted, named
 		server.AddTool(t.definition(), t.handler(roots))
 	}
+	server.AddReceivingMiddleware(announced(tools, identity, hosted, chosen))
 	return server, nil
 }
 
@@ -175,7 +171,7 @@ type member struct {
 }
 
 type tool struct {
-	server                   Server
+	toolset                  Toolset
 	name, title, description string
 	kind                     Kind
 	args                     []Arg
@@ -195,7 +191,7 @@ type tool struct {
 }
 
 func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
-	t := &tool{server: e.Server, name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), trees: setOf(e.Trees), without: setOf(append(e.Always, e.Without...)), always: e.Always}
+	t := &tool{toolset: e.Toolset, name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), trees: setOf(e.Trees), without: setOf(append(e.Always, e.Without...)), always: e.Always}
 	cmd, err := t.add(tree, Member{Command: e.Command})
 	if err != nil {
 		return nil, err
@@ -228,7 +224,7 @@ func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
 
 func toolOfFamily(tree *cobra.Command, f Family) (*tool, error) {
 	t := &tool{
-		server: f.Server, name: f.Name, title: f.Title, description: f.Title + "\n\n" + f.Description,
+		toolset: f.Toolset, name: f.Name, title: f.Title, description: f.Title + "\n\n" + f.Description,
 		kind: f.Kind, args: f.Args, files: setOf(f.Files), kinds: f.KindDescription, without: setOf(f.Without),
 	}
 	if len(f.Members) == 0 || strings.TrimSpace(f.KindDescription) == "" {
