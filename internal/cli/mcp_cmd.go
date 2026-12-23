@@ -57,6 +57,20 @@ Needs:    nothing.
 Writes:   nothing.
 Next:     change the route if needed, then resource_create with kind integration and routes, a file named as file with this text, and apply true.`
 
+const mcpCatalogList = `Search the Camel components, kamelets and processors a route can use
+
+Searches the catalog of the integration editor of the console: the components of Camel, the kamelets and the processors, for one runtime and one version of Camel. The integrations of the platform run on Quarkus: give runtime quarkus. query searches the names, the titles and the descriptions; tag keeps the entries carrying every tag given, such as messaging, consumerOnly or source.
+
+Writes:   nothing.
+Next:     project_catalog_show with a name, before writing it in a route.`
+
+const mcpCatalogShow = `Show the options of a component, a kamelet or a processor
+
+Gives what writing it in a route needs: for a component its URI syntax and Maven artifact, and for each property its type, default, allowed values and whether it is required or secret. The integrations of the platform run on Quarkus: give runtime quarkus. A large component has more than a hundred properties: query keeps those that hold a text.
+
+Writes:   nothing.
+Next:     write the route, then resource_create, or project_write for a project.`
+
 // mcpTools are the commands an agent reaches through MCP, one tool each, on rmia mcp serve and on
 // the hosted server. Each of them acts through the API of the platform and nothing else: the
 // commands that reach a server over SSH or read a file of the machine (mcpLocalTools), those that
@@ -125,6 +139,10 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "route init", Always: []string{"print"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "file", Description: "the name of the file the route is meant for, such as hello.yaml: it gives the id of the route", Optional: true}),
 		Description: mcpRouteInit},
+	{Command: "project catalog list", Text: true, Without: []string{"catalog-url", "refresh"}, Description: mcpCatalogList},
+	{Command: "project catalog show", Text: true, Without: []string{"catalog-url", "refresh"},
+		Args:        mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the component, kamelet or processor, as project_catalog_list gives it"}),
+		Description: mcpCatalogShow},
 	{Command: "project delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpProject)},
 	{Command: "secret templates"},
 	{Command: "secret template", Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},

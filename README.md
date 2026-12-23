@@ -70,7 +70,7 @@ rmia cluster enable otel --cluster paris-1
 | `rmia project init` | Creates a project from Blank Routes, named after the current folder unless a name is given, and writes its files in that folder, which must be empty |
 | `rmia route init [<file>]` | Writes a basic route in the YAML DSL, `routes.yaml` unless named: it starts from `--from` (a timer by default) and logs each body. The route takes the name of the file, else that of its endpoint (`timer-tick`). Nothing is sent to the platform; `--print` prints it instead of writing a file |
 | `rmia project release` / `releases` | Publishes a release on a tag, given with `--tag` or computed with `--next patch\|minor\|major` as the editor suggests it; `--ref` names the branch or commit of a new tag. `releases` lists them |
-| `rmia project catalog` | Reads the catalog of the integration editor: runtimes and versions of Camel, components, kamelets and processors searched as in the editor, and the properties of one of them. Files kept in `~/.rmia/catalog` |
+| `rmia project catalog` | Reads the catalog of the integration editor: runtimes and versions of Camel, components, kamelets and processors searched as in the editor, and the properties of one of them (`--query` keeps some). Paginated. Files kept in `~/.rmia/catalog` |
 
 SSH takes a key only, from `--ssh-key` or the SSH agent, and checks `~/.ssh/known_hosts`. A host
 that is not listed there is refused until you check its key and run again with `--accept-new-host`.

@@ -52,6 +52,8 @@ type Entry struct {
 	Without []string
 	// Always are the options without a value the tool gives on every call; it does not offer them.
 	Always []string
+	// Text answers what the command prints for a person, when its JSON is too long for an agent.
+	Text bool
 	// Description replaces the help of the command, when the tool does less than the command.
 	Description string
 }
@@ -206,6 +208,9 @@ func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
 	needed, taken := positionals(cmd.Use)
 	if taken != len(e.Args) {
 		return nil, fmt.Errorf("mcp tool %q: the command takes %d arguments, the tool names %d", e.Command, taken, len(e.Args))
+	}
+	if e.Text {
+		t.members[0].jsonOutput = false
 	}
 	for i, a := range e.Args {
 		if a.Optional != (i >= needed) {

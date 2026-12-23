@@ -68,7 +68,7 @@ rmia project push [<folder>] -m [--project] [--branch] [--file]... [--delete] [-
 rmia project init [<name>] [--dir] [--description]
 rmia route init [<file>] [--from <uri>] [--id] [--print]
 rmia project release <project> --tag | --next patch|minor|major [--notes | --notes-file] [--ref] | releases <project>
-rmia project catalog runtimes | list [--kind] [--query] [--tag]... [--provider]... | show <name> [--kind]
+rmia project catalog runtimes | list [--kind] [--query] [--tag]... [--provider]... [--page] [--page-size] | show <name> [--kind] [--query]
 rmia project git-source show | set --provider
 ```
 

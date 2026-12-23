@@ -2,12 +2,16 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 var catalogFiles = map[string]string{
@@ -166,5 +170,76 @@ func TestCatalogTakesAnotherAddressAndAVersion(t *testing.T) {
 	}
 	if _, err := runInHome(t, srv.URL, t.TempDir(), "project", "catalog", "list", "--runtime", "camel-k"); err == nil || !strings.Contains(err.Error(), "springboot") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCatalogListIsPaginatedAndSaysTheTotal(t *testing.T) {
+	srv, _ := catalogServer(t)
+	home := t.TempDir()
+	out, err := runInHome(t, srv.URL, home, "project", "catalog", "list", "--page-size", "3", "--page", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) != 3 || !strings.HasPrefix(lines[2], "4 entries in all") {
+		t.Fatalf("out:\n%s", out)
+	}
+	if out, err := runInHome(t, srv.URL, home, "project", "catalog", "list", "--page", "9"); err != nil || strings.Contains(out, "kafka") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := runInHome(t, srv.URL, home, "project", "catalog", "list", "--page-size", "0"); err == nil {
+		t.Fatal("a page of 0 entries was accepted")
+	}
+}
+
+func TestCatalogShowKeepsThePropertiesThatHoldAText(t *testing.T) {
+	srv, _ := catalogServer(t)
+	out, err := runInHome(t, srv.URL, t.TempDir(), "project", "catalog", "show", "kafka", "--query", "OFFSET")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "autoOffsetReset") || strings.Contains(out, "saslJaasConfig") || !strings.Contains(out, "kafka:topic") {
+		t.Fatalf("out:\n%s", out)
+	}
+}
+
+// The hosted server has no home: the files stay in memory, and nothing is written.
+func TestMCPCatalogAnswersInTextAndReadsTheFilesOnce(t *testing.T) {
+	srv, hits := catalogServer(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	ctx := inBusinessUnit(nil)
+	ctx.c.PlatformURL = srv.URL
+	d := depsWith(ctx, &fakeAPI{})
+	d.Home = ""
+	agent := agentOf(t, d)
+	call := func(name string, input map[string]any) string {
+		t.Helper()
+		result, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: input})
+		if err != nil || result.IsError {
+			t.Fatalf("err = %v, result = %+v", err, result)
+		}
+		return textOf(t, result)
+	}
+	list := call("project_catalog_list", map[string]any{"query": "kafka", "page_size": 1})
+	if !strings.Contains(list, "kafka") || !strings.Contains(list, "2 entries in all") || strings.Contains(list, "--page") {
+		t.Errorf("list:\n%s", list)
+	}
+	if show := call("project_catalog_show", map[string]any{"name": "kafka", "query": "offset"}); !strings.Contains(show, "latest|earliest|none") || strings.HasPrefix(show, "{") {
+		t.Errorf("show:\n%s", show)
+	}
+	if n := hits["/build/camel-catalog/camel-main/4.18.0/components-c1.json"]; n != 1 {
+		t.Errorf("components read %d times", n)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("written: %v", entries)
+	}
+	tools, err := agent.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if schema, _ := json.Marshal(tool.InputSchema); strings.HasPrefix(tool.Name, "project_catalog") && strings.Contains(string(schema), "url") {
+			t.Errorf("%s takes an address: %s", tool.Name, schema)
+		}
 	}
 }

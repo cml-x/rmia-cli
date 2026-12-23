@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cml-x/rmia-cli/internal/catalog"
@@ -123,7 +125,9 @@ func (c *catalogSource) load(ctx context.Context, d Deps) (*loadedCatalog, error
 	}
 	lc := &loadedCatalog{
 		index: index, definition: def, versionURL: versionURL, refresh: c.refresh,
-		dir: filepath.Join(d.Home, "catalog", c.runtime, filepath.Base(def.Version)),
+	}
+	if d.Home != "" {
+		lc.dir = filepath.Join(d.Home, "catalog", c.runtime, filepath.Base(def.Version))
 	}
 	data, err := lc.file(ctx, versionURL)
 	if err != nil {
@@ -135,7 +139,49 @@ func (c *catalogSource) load(ctx context.Context, d Deps) (*loadedCatalog, error
 	return lc, nil
 }
 
+// memoryCatalog keeps the last files read where there is no home to keep them in, as on the hosted
+// server. A few of them: the largest holds 10 MB.
+type memoryCatalog struct {
+	mu        sync.Mutex
+	files     map[string][]byte
+	addresses []string
+}
+
+const maxFilesInMemory = 8
+
+var catalogMemory = memoryCatalog{files: map[string][]byte{}}
+
+func (m *memoryCatalog) get(address string) ([]byte, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, ok := m.files[address]
+	return data, ok
+}
+
+func (m *memoryCatalog) put(address string, data []byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.files[address]; !ok {
+		m.addresses = append(m.addresses, address)
+	}
+	m.files[address] = data
+	if len(m.addresses) > maxFilesInMemory {
+		delete(m.files, m.addresses[0])
+		m.addresses = m.addresses[1:]
+	}
+}
+
 func (lc *loadedCatalog) file(ctx context.Context, address *url.URL) ([]byte, error) {
+	if lc.dir == "" {
+		if data, ok := catalogMemory.get(address.String()); ok {
+			return data, nil
+		}
+		data, err := fetchCatalogFile(ctx, address.String())
+		if err == nil {
+			catalogMemory.put(address.String(), data)
+		}
+		return data, err
+	}
 	kept := filepath.Join(lc.dir, filepath.Base(address.Path))
 	if !lc.refresh {
 		if data, err := os.ReadFile(kept); err == nil {
@@ -284,6 +330,7 @@ func newCatalogListCommand(d Deps) *cobra.Command {
 	var out outputFlag
 	var kind, query string
 	var tags, providers []string
+	var page, size int
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the components, kamelets and processors of the catalog, searched as in the editor",
@@ -296,13 +343,17 @@ title and the description holding them. --tag keeps the entries carrying every t
 
 Needs:    rmia config init, or --catalog-url; no sign-in.
 Writes:   the files of the catalog in ~/.rmia/catalog, when not kept yet.
-Prints:   one line per entry; with -o json, the entries with their description.
+Prints:   one line per entry, then the total when there are more pages; with -o json, the entries
+          of the page with their description.
 Next:     rmia project catalog show <name>.`,
 		Example: `  rmia project catalog list --query kafka
   rmia project catalog list --kind kamelet --tag source
   rmia project catalog list --kind component --tag messaging --tag consumerOnly --runtime quarkus`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if page < 1 || size < 1 || size > 100 {
+				return errors.New("--page starts at 1 and --page-size goes from 1 to 100")
+			}
 			kinds, err := kindsOf(kind, true)
 			if err != nil {
 				return err
@@ -328,9 +379,19 @@ Next:     rmia project catalog show <name>.`,
 				}
 			}
 			tiles = catalog.Filter(tiles, query, tags, providers)
+			total := len(tiles)
+			first := min((page-1)*size, total)
+			tiles = tiles[first:min(first+size, total)]
+			others := ""
+			if total > size {
+				others = fmt.Sprintf("%d entries in all, %d per page: --page gives the others\n", total, size)
+			}
+			if asJSON, _ := out.json(); asJSON {
+				fmt.Fprint(cmd.ErrOrStderr(), others)
+			}
 			w := cmd.OutOrStdout()
 			return out.print(w, tiles, func() {
-				if len(tiles) == 0 {
+				if total == 0 {
 					fmt.Fprintf(w, "Nothing found in %s\n", lc.definition.Name)
 					return
 				}
@@ -340,6 +401,7 @@ Next:     rmia project catalog show <name>.`,
 					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", t.Kind, t.Name, orDash(t.Title), orDash(strings.Join(t.Tags, ",")), orDash(t.Version), orDash(t.Support))
 				}
 				tw.Flush()
+				fmt.Fprint(w, others)
 			})
 		},
 	}
@@ -348,6 +410,7 @@ Next:     rmia project catalog show <name>.`,
 	fl.StringVar(&query, "query", "", "words searched in the names, titles and descriptions")
 	fl.StringArrayVar(&tags, "tag", nil, "keep the entries carrying this tag; repeat it for several, all must be there")
 	fl.StringArrayVar(&providers, "provider", nil, "keep the entries of this provider, such as Community or Red Hat; repeat it for several")
+	pageFlags(cmd, &page, &size, 50)
 	src.bind(cmd)
 	out.bind(cmd)
 	return cmd
@@ -360,7 +423,7 @@ type propertyRow struct {
 func newCatalogShowCommand(d Deps) *cobra.Command {
 	var src catalogSource
 	var out outputFlag
-	var kind string
+	var kind, query string
 	cmd := &cobra.Command{
 		Use:   "show <name>",
 		Short: "Show the properties of a component, kamelet or processor of the catalog",
@@ -368,12 +431,15 @@ func newCatalogShowCommand(d Deps) *cobra.Command {
 title, URI syntax, Maven artifact and properties (path or parameter, group, type, whether
 required, default, secret); for a kamelet: its type and its properties, with their default and
 an example; for a processor: its properties. The name is searched among the components, then the
-kamelets, then the processors, unless --kind says which.
+kamelets, then the processors, unless --kind says which. --query keeps the properties whose name,
+title, group or description holds a text: kafka alone has more than a hundred.
 
 Needs:    rmia config init, or --catalog-url; no sign-in.
 Writes:   the files of the catalog in ~/.rmia/catalog, when not kept yet.
-Prints:   the entry and one line per property; with -o json, the entry of the catalog as it is.`,
+Prints:   the entry and one line per property; with -o json, the entry of the catalog as it is,
+          all its properties included.`,
 		Example: `  rmia project catalog show kafka
+  rmia project catalog show kafka --query offset
   rmia project catalog show aws-s3-source --kind kamelet
   rmia project catalog show split --kind processor -o json`,
 		Args: cobra.ExactArgs(1),
@@ -398,18 +464,27 @@ Prints:   the entry and one line per property; with -o json, the entry of the ca
 					continue
 				}
 				w := cmd.OutOrStdout()
-				return out.print(w, raw, func() { printEntry(w, k, name, raw) })
+				return out.print(w, raw, func() { printEntry(w, k, name, query, raw) })
 			}
 			return fmt.Errorf("no %s named %s in %s: search it with rmia project catalog list --query %s", strings.Join(kinds, " or "), name, lc.definition.Name, name)
 		},
 	}
 	cmd.Flags().StringVar(&kind, "kind", "", "component, kamelet or processor (default: the first found, in that order)")
+	cmd.Flags().StringVar(&query, "query", "", "keep the properties that hold this text")
 	src.bind(cmd)
 	out.bind(cmd)
 	return cmd
 }
 
-func printEntry(w io.Writer, kind, name string, raw json.RawMessage) {
+// matching keeps the properties whose name, title, group or description holds the text.
+func matching(rows []propertyRow, text string) []propertyRow {
+	text = strings.ToLower(text)
+	return slices.DeleteFunc(rows, func(r propertyRow) bool {
+		return !strings.Contains(strings.ToLower(strings.Join([]string{r.name, r.title, r.group, r.description}, "\n")), text)
+	})
+}
+
+func printEntry(w io.Writer, kind, name, query string, raw json.RawMessage) {
 	tile, _ := tileOf(kind, raw)
 	fmt.Fprintf(w, "%s %s: %s\n", kind, name, orDash(tile.Title))
 	var rows []propertyRow
@@ -436,7 +511,7 @@ func printEntry(w io.Writer, kind, name string, raw json.RawMessage) {
 	if tile.Description != "" {
 		fmt.Fprintf(w, "\n%s\n", tile.Description)
 	}
-	if len(rows) == 0 {
+	if rows = matching(rows, query); len(rows) == 0 {
 		fmt.Fprintln(w, "\nNo property.")
 		return
 	}
