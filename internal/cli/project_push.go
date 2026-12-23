@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/cml-x/rmia-cli/internal/platform"
+	"github.com/cml-x/rmia-cli/internal/pom"
 	"github.com/cml-x/rmia-cli/internal/project"
 	"github.com/spf13/cobra"
 )
@@ -31,7 +32,7 @@ func newProjectPushCommand(d Deps) *cobra.Command {
 	var s scope
 	var message, name, branch string
 	var files []string
-	var withDeletes, dryRun bool
+	var withDeletes, dryRun, regeneratePom, prunePom bool
 	cmd := &cobra.Command{
 		Use:   "push [<folder>]",
 		Short: "Send the changes of a folder to its project, in one commit",
@@ -45,15 +46,24 @@ A file of the project that is not in the folder stays and is listed; --delete re
 sends only the files named, relative to the folder; a named file absent from the folder needs
 --delete, which removes it from the project. --dry-run lists the changes and sends nothing.
 
+--regenerate-pom first brings pom.xml up to date, as the Web IDE does: it reads the routes under
+src/main/resources, the code under src/main/java and the dependencies of .camel.json, adds the
+dependencies missing from pom.xml, and makes the file when there is none. The rest of the file
+stays as written. Components of Camel that none of them names are listed and kept, since code or
+an option may need them; --prune-pom removes them. Refused when .camel.json says
+"generatePom": false.
+
 Needs:    rmia login; rmia set-bu or --business-unit; the project, from rmia project create or fetch.
-Writes:   one commit on the branch of the project; nothing on disk.
+Writes:   one commit on the branch of the project; on disk, pom.xml with --regenerate-pom only.
 Prints:   one line per file sent, then the commit; with --dry-run, the changes only.
 Again:    safe; with nothing changed, nothing is sent. Refused when the project changed on the
           platform since the files were fetched: fetch it in another folder, carry the changes over.`,
 		Example: `  rmia project push -m "Read the orders from Kafka"
   rmia project push ./orders -m "Add the HTTP route" --dry-run
   rmia project push ./billing-routes --project billing -m "Drop the old route" --delete
-  rmia project push -m "Fix the topic" --file src/main/resources/routes.yaml`,
+  rmia project push -m "Fix the topic" --file src/main/resources/routes.yaml
+  rmia project push -m "Read the CSV files" --regenerate-pom --dry-run
+  rmia project push -m "Drop the FTP route" --regenerate-pom --prune-pom`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			folder := "."
@@ -69,6 +79,9 @@ Again:    safe; with nothing changed, nothing is sent. Refused when the project 
 			}
 			if strings.TrimSpace(message) == "" {
 				return errors.New("give the commit a message with -m")
+			}
+			if prunePom && !regeneratePom {
+				return errors.New("--prune-pom goes with --regenerate-pom")
 			}
 			proj, err := checkProjectName(orElseText(name, filepath.Base(root)))
 			if err != nil {
@@ -94,17 +107,32 @@ Again:    safe; with nothing changed, nothing is sent. Refused when the project 
 			if branch == "" {
 				branch = orElseText(repo.DefaultBranch, "main")
 			}
+			w := cmd.OutOrStdout()
+			// What the folder holds once pom.xml is regenerated, which a dry run does not write.
+			pending := map[string][]byte{}
+			if regeneratePom {
+				if ig.Excludes(pom.File, false) {
+					return fmt.Errorf("%s is left out by %s: it would not be sent", pom.File, project.IgnoreFile)
+				}
+				content, err := refreshPom(root, t.businessUnit, proj, prunePom, dryRun, w)
+				if err != nil {
+					return err
+				}
+				pending[pom.File] = content
+				if len(files) > 0 {
+					files = append(files, pom.File)
+				}
+			}
 			var changes []project.Change
 			var left []string
 			if len(files) > 0 {
-				changes, err = namedChanges(ctx, t, proj, branch, root, ig, files, withDeletes)
+				changes, err = namedChanges(ctx, t, proj, branch, root, ig, files, pending, withDeletes)
 			} else {
-				changes, left, err = folderChanges(ctx, t, proj, branch, root, ig, repo.Empty, withDeletes)
+				changes, left, err = folderChanges(ctx, t, proj, branch, root, ig, pending, repo.Empty, withDeletes)
 			}
 			if err != nil {
 				return err
 			}
-			w := cmd.OutOrStdout()
 			defer printLeft(w, left)
 			if len(changes) == 0 {
 				fmt.Fprintf(w, "Nothing to push: %s is the same as %s\n", proj, branch)
@@ -130,9 +158,47 @@ Again:    safe; with nothing changed, nothing is sent. Refused when the project 
 	fl.StringArrayVar(&files, "file", nil, "send only this file, relative to the folder; repeat it for several")
 	fl.BoolVar(&withDeletes, "delete", false, "remove from the project the files absent from the folder")
 	fl.BoolVar(&dryRun, "dry-run", false, "list the changes without sending them")
+	fl.BoolVar(&regeneratePom, "regenerate-pom", false, "add to pom.xml the dependencies the routes and .camel.json need, then send it")
+	fl.BoolVar(&prunePom, "prune-pom", false, "with --regenerate-pom, remove the Camel components no route and no declaration names")
 	requireFlags(cmd, "message")
 	s.bindBusinessUnit(cmd)
 	return cmd
+}
+
+func refreshPom(root, businessUnit, proj string, prune, dryRun bool, w io.Writer) ([]byte, error) {
+	res, err := pom.Regenerate(root, businessUnit, proj, prune)
+	if errors.Is(err, pom.ErrOwnPom) {
+		return nil, fmt.Errorf("%w: push without --regenerate-pom", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if res.Changed && !dryRun {
+		if err := os.WriteFile(filepath.Join(root, pom.File), res.Content, 0o644); err != nil {
+			return nil, err
+		}
+	}
+	list := func(label string, ids []string) {
+		if len(ids) > 0 {
+			fmt.Fprintf(w, "%s: %s\n", label, strings.Join(ids, ", "))
+		}
+	}
+	switch {
+	case !res.Changed:
+		fmt.Fprintf(w, "%s is up to date\n", pom.File)
+	case dryRun:
+		fmt.Fprintf(w, "%s would be regenerated\n", pom.File)
+	default:
+		fmt.Fprintf(w, "%s is regenerated\n", pom.File)
+	}
+	list("  added", res.Added)
+	if prune {
+		list("  removed", res.Unused)
+	} else {
+		list("  named by no route, kept (--prune-pom removes them)", res.Unused)
+	}
+	list("  to write by hand, from .camel.json", res.Ignored)
+	return res.Content, nil
 }
 
 func printLeft(w io.Writer, left []string) {
@@ -183,10 +249,13 @@ func remoteTree(ctx context.Context, t target, repo, branch string, ig project.I
 	return files, err
 }
 
-func folderChanges(ctx context.Context, t target, repo, branch, root string, ig project.Ignore, empty, withDeletes bool) ([]project.Change, []string, error) {
+func folderChanges(ctx context.Context, t target, repo, branch, root string, ig project.Ignore, pending map[string][]byte, empty, withDeletes bool) ([]project.Change, []string, error) {
 	local, err := project.LocalFiles(root, ig)
 	if err != nil {
 		return nil, nil, err
+	}
+	for name, content := range pending {
+		local[name] = project.BlobSHA(content)
 	}
 	remote := map[string]string{}
 	if !empty {
@@ -198,7 +267,7 @@ func folderChanges(ctx context.Context, t target, repo, branch, root string, ig 
 	return changes, left, nil
 }
 
-func namedChanges(ctx context.Context, t target, repo, branch, root string, ig project.Ignore, named []string, withDeletes bool) ([]project.Change, error) {
+func namedChanges(ctx context.Context, t target, repo, branch, root string, ig project.Ignore, named []string, pending map[string][]byte, withDeletes bool) ([]project.Change, error) {
 	local, remote := map[string]string{}, map[string]string{}
 	for _, given := range named {
 		rel, err := relativePath(root, given)
@@ -209,6 +278,9 @@ func namedChanges(ctx context.Context, t target, repo, branch, root string, ig p
 			return nil, fmt.Errorf("%s is left out by %s or is under .git", rel, project.IgnoreFile)
 		}
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if content, ok := pending[rel]; ok {
+			data, err = content, nil
+		}
 		switch {
 		case err == nil:
 			local[rel] = project.BlobSHA(data)

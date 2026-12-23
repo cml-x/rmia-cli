@@ -94,7 +94,9 @@ agreement, even when the request seems to imply it:
 - `recycle`, which takes down what a part deployed and keeps its settings;
 - `rmia capacity disable`, which removes a capacity with its settings;
 - `rmia cluster disable <addon>`;
-- `rmia project push --delete`; run it with `--dry-run` first and show the list.
+- `rmia project push --delete`; run it with `--dry-run` first and show the list;
+- `rmia project push --regenerate-pom --prune-pom`, which removes dependencies from `pom.xml`; run
+  it with `--dry-run` first and show the list.
 
 `--yes` stands for the user's confirmation. Add it only once they have given it.
 

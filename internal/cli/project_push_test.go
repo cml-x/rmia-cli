@@ -165,3 +165,60 @@ func TestProjectPushNeedsAMessageAndAKnownProject(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestProjectPushRegeneratesThePom(t *testing.T) {
+	const ftp = "<dependency><groupId>org.apache.camel.quarkus</groupId><artifactId>camel-quarkus-ftp</artifactId></dependency>"
+	files := map[string]string{
+		"pom.xml":                       "<project>\n  <dependencies>\n    " + ftp + "\n  </dependencies>\n</project>\n",
+		"src/main/resources/route.yaml": "- from:\n    uri: timer:t\n    steps:\n      - unmarshal:\n          csv: {}\n",
+	}
+	answers := ordersOnThePlatform()
+	answers["GET /assets/v1/bu-1/repositories/orders/contents/pom.xml?ref=main"] = `{"data":{"name":"pom.xml","path":"pom.xml","sha":"p0m","type":"file"}}`
+	push := func(t *testing.T, more ...string) (string, *fakeAPI, error) {
+		api := &fakeAPI{answers: answers}
+		out, err := runWith(t, depsWith(inBusinessUnit(nil), api), append([]string{"project", "push", "orders", "-m", "Read CSV"}, more...)...)
+		return out, api, err
+	}
+	onDisk := func() string {
+		data, _ := os.ReadFile(filepath.Join("orders", "pom.xml"))
+		return string(data)
+	}
+	sent := func(api *fakeAPI) string {
+		for _, f := range api.last("POST").body["files"].([]any) {
+			if file := f.(map[string]any); file["path"] == "pom.xml" {
+				data, _ := base64.StdEncoding.DecodeString(file["content"].(string))
+				return string(data)
+			}
+		}
+		return ""
+	}
+
+	inTempDir(t)
+	writeFiles(t, "orders", files)
+	out, api, err := push(t, "--regenerate-pom", "--dry-run")
+	if err != nil || onDisk() != files["pom.xml"] || api.last("POST").path != "" ||
+		!strings.Contains(out, "camel-quarkus-csv") || !strings.Contains(out, "--prune-pom") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, _, err = push(t, "--regenerate-pom", "--file", "pom.xml", "--dry-run"); err != nil || strings.Count(out, "update") != 1 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, api, err = push(t); err != nil || sent(api) != files["pom.xml"] {
+		t.Fatalf("without the option, pom.xml goes as it is: %v", err)
+	}
+	if _, api, err = push(t, "--regenerate-pom"); err != nil || sent(api) != onDisk() ||
+		!strings.Contains(onDisk(), "camel-quarkus-csv") || !strings.Contains(onDisk(), "camel-quarkus-ftp") {
+		t.Fatalf("%v\n%s", err, onDisk())
+	}
+	if _, _, err = push(t, "--regenerate-pom", "--prune-pom"); err != nil || strings.Contains(onDisk(), "camel-quarkus-ftp") {
+		t.Fatalf("%v\n%s", err, onDisk())
+	}
+
+	if _, _, err = push(t, "--prune-pom"); err == nil {
+		t.Fatal("--prune-pom alone is refused")
+	}
+	writeFiles(t, "orders", map[string]string{".camel.json": `{"generatePom": false}`})
+	if _, api, err = push(t, "--regenerate-pom"); err == nil || api.last("POST").path != "" {
+		t.Fatalf("a project that keeps its pom.xml: %v", err)
+	}
+}

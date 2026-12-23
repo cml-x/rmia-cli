@@ -63,7 +63,7 @@ rmia stream cluster|user|topic <same commands> [--cluster]
 rmia secret templates | template <t> | list | show | reveal | create <t> <name> --file|--stdin | set | delete --yes
 rmia secret distribute | undistribute <name> [--env]; rmia secret distributions [<name>]
 rmia project list | templates | create <name> [--template] [--no-fetch] | fetch <name> | delete <name> --yes
-rmia project push [<folder>] -m [--project] [--branch] [--file]... [--delete] [--dry-run]
+rmia project push [<folder>] -m [--project] [--branch] [--file]... [--delete] [--dry-run] [--regenerate-pom [--prune-pom]]
 rmia project init [<name>] [--dir] [--description]
 rmia route init [<file>] [--from <uri>] [--id] [--print]
 rmia project release <project> --tag | --next patch|minor|major [--notes | --notes-file] [--ref] | releases <project>
@@ -97,6 +97,12 @@ makes, extracted without its top folder into a folder that must be absent or emp
 compares the Git blob SHA-1 of each local file with the `sha` the provider gives, and sends the
 differences in one commit, `POST /assets/v1/<bu>/repositories/<repo>/contents`. Each update and
 deletion carries the sha it was compared with, so a project changed in between is refused.
+
+`--regenerate-pom` finds the dependencies with `internal/pom`, a port of the inspection of
+`@orsetra/camel-pom-gen`, which the Web IDE uses, on the same catalog file
+(`camel-catalog-3.15.3.yaml`). A change of the inspection or of the catalog goes in both. Both edit
+the `pom.xml` in place and keep a component that no route names, since Java code, an endpoint
+option or a stylesheet may need it; `--prune-pom` removes it, in the CLI only.
 
 SSH uses a key only (`--ssh-key`, or the SSH agent), with `known_hosts` checked; a host that is
 not known is refused unless `--accept-new-host` is given. Every command can be run again and keeps
