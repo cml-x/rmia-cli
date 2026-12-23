@@ -61,6 +61,8 @@ rmia cluster enable otel --cluster paris-1
 | `rmia capacity` | List, enable and disable the capacities of a part, with the fields of their forms |
 | `rmia app` | Read the KubeVela application behind a part: state, components, resources, pods, endpoints, revisions, workflow, deployments |
 | `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply`. `apply --last-build` starts the last image built again without building, and `rollback <name> <revision>` puts back an earlier revision. `status` shows the page of the console, its details in words and tables; `--verbose` adds the conditions one by one and what a diagnosis needs |
+| `rmia integration\|api gateway\|stream cluster` `health\|logs\|errors\|metric` | What RMIA Observe keeps of one object of the environment: `health` sums up its state, its errors and the likely cause; `logs` reads its lines, also those of an instance that is gone (`--previous`) or around a time (`--around`); `errors` groups them; `metric list` and `metric show` read its metrics. The last 24 hours unless `--since` says otherwise, 7 days at most. Passwords, tokens and keys are masked |
+| `rmia integration routes`, `rmia integration\|api gateway traces`, `rmia trace show` | The Camel routes of a running integration with their messages, failures and mean time; the traces of the calls handled, and the steps of one |
 | `rmia api gateway\|upstream\|instance\|auth-gateway\|group` | The same commands for the objects of API Manager, with the policies the console adds on creation |
 | `rmia stream cluster\|user\|topic` | The same commands for RMIA Event Streams, refused while it is not active in the environment |
 | `rmia secret` | Templates, configurations and their distributions in Secret Manager. Values come from `--file` or `--stdin`, never from the command line; `distribute` sends a configuration to every target of the environment |
@@ -81,24 +83,21 @@ elsewhere than the region of the file, `rmia login` takes `--issuer` and `--api-
 
 ## Addons
 
-An addon is a command-line tool that `rmia` installs with the official script of its project and
-whose commands it passes on. The first is `camel`, the Camel CLI (Camel JBang), which needs Java 21
-or later.
+An addon is a command-line tool that `rmia` installs with the official script of its project. The
+first is `camel`, the Camel CLI (Camel JBang), which needs Java 21 or later.
 
 ```sh
 rmia addon enable camel            # Camel 4.22, the version of the platform, with https://camel.apache.org/install.sh (install.ps1 on Windows)
 rmia addon enable camel --version 4.22.2
 rmia init hello.yaml               # camel init hello.yaml
-rmia run hello.yaml --dev          # camel run hello.yaml --dev
-rmia camel log                     # log is also a command of rmia: name the addon
+camel run hello.yaml --dev         # the other commands are those of the tool
 rmia addon list
 rmia addon disable camel           # the tool stays installed
 ```
 
-A command of Camel that `rmia` has too (`log`, `version`, `config`, `completion`, `mcp`) stays the
-one of `rmia`. Without the addon, `rmia init` and the other commands of Camel are refused, with the
-command that enables it. `rmia` ends with the exit status of the tool. The addons are not served
-over MCP.
+`init` is the only command of Camel `rmia` passes on, so that no command of Camel hides one of
+`rmia`. Without the addon it is refused, with the command that enables it, and it ends with the exit
+status of Camel. The addons are not served over MCP.
 
 ## Agents
 
@@ -117,7 +116,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 80 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 88 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json

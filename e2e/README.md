@@ -38,7 +38,7 @@ client, and keeps the servers as they are. Run `clean.sh` first to start from bl
 ## The addon camel
 
 `./e2e/addon-camel.sh [rmia binary]` runs on the workstation itself, not on the bench: `rmia addon
-enable camel`, then `rmia init`, `run`, `ps`, `get`, `stop` through rmia, and `rmia addon disable
+enable camel`, then `rmia init`, a run of the route with Camel itself, and `rmia addon disable
 camel`. It needs Java 21 or later and installs the Camel CLI if it is not there. Its context is a
 folder of its own (`RMIA_HOME`), so the one of the user does not change.
 

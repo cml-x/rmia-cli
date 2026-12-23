@@ -90,7 +90,7 @@ func TestAddonEnableInstallsCamelWithItsScript(t *testing.T) {
 	if a, ok := ctx.v.Of("camel"); !ok || a.Program != "/home/me/.local/bin/camel" {
 		t.Fatalf("addons = %+v", ctx.v.Enabled)
 	}
-	if !strings.Contains(out, "rmia camel log") {
+	if !strings.Contains(out, "rmia init runs camel init") {
 		t.Fatalf("out = %s", out)
 	}
 }
@@ -130,37 +130,30 @@ func camelEnabled() *memFile[config.Addons] {
 	return &memFile[config.Addons]{v: config.Addons{Enabled: []config.Addon{{Name: "camel", Program: "/opt/camel/bin/camel"}}}}
 }
 
-func TestAddonCommandsRunAsCommandsOfRmia(t *testing.T) {
+func TestInitIsTheOnlyCommandPassedOnToCamel(t *testing.T) {
 	p := &fakePrograms{path: map[string]string{}}
-	out, err := runPrograms(t, camelEnabled(), p, "run", "hello.yaml", "--dev")
+	out, err := runPrograms(t, camelEnabled(), p, "init", "hello.yaml", "--from-kamelet=x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.runs) != 1 || p.runs[0].program != "/opt/camel/bin/camel" || strings.Join(p.runs[0].args, " ") != "run hello.yaml --dev" {
+	if len(p.runs) != 1 || p.runs[0].program != "/opt/camel/bin/camel" || strings.Join(p.runs[0].args, " ") != "init hello.yaml --from-kamelet=x" {
 		t.Fatalf("runs = %+v", p.runs)
 	}
-	if !strings.Contains(out, "ran run hello.yaml --dev") {
+	if !strings.Contains(out, "ran init hello.yaml") {
 		t.Fatalf("out = %s", out)
 	}
 
 	p.runs = nil
-	if _, err := runPrograms(t, camelEnabled(), p, "camel", "log", "hello"); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(p.runs[0].args, " ") != "log hello" {
-		t.Fatalf("rmia camel log: %+v", p.runs)
-	}
-
-	p.runs = nil
-	out, err = runPrograms(t, camelEnabled(), p, "version")
-	if err != nil || len(p.runs) != 0 || strings.Contains(out, "ran") {
-		t.Fatalf("rmia version went to camel: %v %+v %s", err, p.runs, out)
+	for _, args := range [][]string{{"run", "hello.yaml"}, {"ps"}, {"camel", "init", "hello.yaml"}, {"camel", "log"}} {
+		if _, err := runPrograms(t, camelEnabled(), p, args...); err == nil || !strings.Contains(err.Error(), "unknown command") || len(p.runs) != 0 {
+			t.Fatalf("rmia %s: err = %v, runs = %+v", strings.Join(args, " "), err, p.runs)
+		}
 	}
 }
 
-func TestAddonCommandsEndWithTheStatusOfTheTool(t *testing.T) {
+func TestInitEndsWithTheStatusOfCamel(t *testing.T) {
 	p := &fakePrograms{path: map[string]string{}, status: 3}
-	_, err := runPrograms(t, camelEnabled(), p, "run", "broken.yaml")
+	_, err := runPrograms(t, camelEnabled(), p, "init", "broken.xyz")
 	var code ExitCode
 	if !errors.As(err, &code) || code != 3 {
 		t.Fatalf("err = %v", err)
@@ -174,11 +167,8 @@ func TestAddonCommandsAreAbsentWhenDisabled(t *testing.T) {
 		t.Fatalf("err = %v, addons = %+v, out = %s", err, ctx.v.Enabled, out)
 	}
 	p := &fakePrograms{path: map[string]string{}}
-	for _, args := range [][]string{{"init", "hello.yaml"}, {"run", "hello.yaml"}, {"camel", "log"}} {
-		_, err := runPrograms(t, ctx, p, args...)
-		if err == nil || !strings.Contains(err.Error(), "rmia addon enable camel") || len(p.runs) != 0 {
-			t.Fatalf("rmia %s without the addon: err = %v, runs = %+v", strings.Join(args, " "), err, p.runs)
-		}
+	if _, err := runPrograms(t, ctx, p, "init", "hello.yaml"); err == nil || !strings.Contains(err.Error(), "rmia addon enable camel") || len(p.runs) != 0 {
+		t.Fatalf("rmia init without the addon: err = %v, runs = %+v", err, p.runs)
 	}
 	if _, err := runPrograms(t, ctx, p, "nothing"); err == nil || strings.Contains(err.Error(), "addon") {
 		t.Fatalf("a command of no addon: err = %v", err)

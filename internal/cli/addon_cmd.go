@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -35,7 +34,7 @@ type ExitCode int
 
 func (e ExitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
-// cliAddon is a command-line tool rmia installs and whose commands it passes on.
+// cliAddon is a command-line tool rmia installs, and some commands of which it passes on.
 type cliAddon struct {
 	name, short string
 	// version is the version installed when --version is not given: the one the platform runs.
@@ -47,7 +46,8 @@ type cliAddon struct {
 	installer func(goos string) (url string, run func(file, version string) (string, []string))
 	// places are where the installer puts the program, when it is not on the PATH.
 	places func(goos string) []string
-	// commands are the commands of the tool rmia passes on without its name.
+	// commands are the commands of the tool rmia passes on. The others are run with the tool
+	// itself, so that a command of rmia never has the name of one of the tool.
 	commands  []string
 	uninstall func(goos string) string
 }
@@ -56,7 +56,7 @@ var cliAddons = []cliAddon{camelAddon}
 
 var camelAddon = cliAddon{
 	name:    "camel",
-	short:   "Camel CLI (Camel JBang): write, run and follow Apache Camel routes on this machine",
+	short:   "Camel CLI (Camel JBang): write and run Apache Camel routes on this machine",
 	version: "4.22",
 	java:    21,
 	installer: func(goos string) (string, func(file, version string) (string, []string)) {
@@ -84,13 +84,7 @@ var camelAddon = cliAddon{
 		home, _ := os.UserHomeDir()
 		return []string{filepath.Join(home, ".local", "bin", "camel")}
 	},
-	commands: []string{
-		"ask", "catalog", "cmd", "completion", "config", "debug", "dependency", "dev", "dirty", "doc",
-		"doctor", "edit", "eval", "explain", "export", "generate", "get", "harden", "hawtio", "infra",
-		"init", "jolokia", "kubernetes", "log", "mcp", "nano", "overview", "plugin", "ps", "restart",
-		"run", "sbom", "script", "self-update", "semantic", "shell", "status", "stop", "test", "top",
-		"trace", "transform", "tui", "update", "validate", "version", "wrapper",
-	},
+	commands: []string{"init"},
 	uninstall: func(goos string) string {
 		if goos == "windows" {
 			return `Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Apache Camel"`
@@ -120,16 +114,13 @@ func (d Deps) programs() Programs {
 func newCLIAddonCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "addon",
-		Short: "Install command-line tools, such as the Camel CLI, and run their commands through rmia",
-		Long: `An addon is a command-line tool that rmia installs with its official script and whose commands
-it passes on: once camel is enabled, rmia run hello.yaml is camel run hello.yaml. A command of the
-tool that rmia has too (log, version, config, completion, mcp) stays the one of rmia: run it with
-the name of the addon, rmia camel log. rmia <addon> <command> runs any command of the tool.`,
+		Short: "Install command-line tools, such as the Camel CLI",
+		Long: `An addon is a command-line tool that rmia installs with its official script. Once camel is
+enabled, rmia init hello.yaml writes a first route, as camel init hello.yaml does. The other
+commands of the tool are run with the tool itself: camel run hello.yaml.`,
 		Example: `  rmia addon list
   rmia addon enable camel
-  rmia init hello.yaml
-  rmia run hello.yaml
-  rmia camel log`,
+  rmia init hello.yaml`,
 	}
 	cmd.AddCommand(newAddonListCommand(d), newAddonEnableCommand(d), newAddonDisableCommand(d))
 	return cmd
@@ -170,22 +161,20 @@ func newAddonEnableCommand(d Deps) *cobra.Command {
 	var version string
 	cmd := &cobra.Command{
 		Use:   "enable <addon>",
-		Short: "Install a command-line tool, if needed, and run its commands through rmia",
+		Short: "Install a command-line tool, at the version the platform runs",
 		Long: `Enables an addon on this machine. rmia checks what the tool needs (Java 21 or later for camel),
 then installs it with its official script, downloaded from its project: camel.apache.org/install.sh,
 or install.ps1 on Windows. The version is the one the platform runs, 4.22 for camel (the latest
-release of that line), unless --version gives another. rmia then runs the program the script
-installed, whatever other copy of the tool is on the PATH.
+release of that line), unless --version gives another.
 
-From then on, the commands of the tool run as commands of rmia: rmia init hello.yaml, rmia run
-hello.yaml, rmia ps. Those that rmia has too (log, version, config, completion, mcp) take the
-name of the addon: rmia camel log.
+From then on, rmia init hello.yaml runs camel init with the program the script installed, whatever
+other copy is on the PATH. The other commands are those of the tool: camel run hello.yaml.
 
 Needs:    for camel, Java 21 or later (JAVA_HOME or the PATH); access to camel.apache.org and
           Maven Central when it installs.
 Writes:   the tool where its script puts it (~/.local/bin/camel, or %LOCALAPPDATA%\Apache Camel);
           the addon in ~/.rmia/addons/addons.json.
-Prints:   what the script prints, then the program rmia runs and how to call its commands.
+Prints:   what the script prints, then where the program is.
 Again:    safe; the script keeps a version already installed and moves within the line of 4.22.`,
 		Example: `  rmia addon enable camel
   rmia addon enable camel --version 4.22.2`,
@@ -221,16 +210,9 @@ Again:    safe; the script keeps a version already installed and moves within th
 				return err
 			}
 			w := cmd.OutOrStdout()
-			fmt.Fprintf(w, "%s is enabled: rmia runs %s\n", addon.name, program)
-			fmt.Fprintf(w, "Run its commands as commands of rmia, such as: rmia init hello.yaml, rmia run hello.yaml\n")
-			if shared := sharedCommands(addon); len(shared) > 0 {
-				example := shared[0]
-				for _, name := range shared {
-					if name == "log" {
-						example = name
-					}
-				}
-				fmt.Fprintf(w, "%s stay those of rmia: run them as rmia %s %s\n", strings.Join(shared, ", "), addon.name, example)
+			fmt.Fprintf(w, "%s is enabled: %s\n", addon.name, program)
+			for _, name := range addon.commands {
+				fmt.Fprintf(w, "rmia %s runs %s %s; run its other commands with %s itself\n", name, addon.name, name, addon.name)
 			}
 			return nil
 		},
@@ -242,8 +224,8 @@ Again:    safe; the script keeps a version already installed and moves within th
 func newAddonDisableCommand(d Deps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "disable <addon>",
-		Short: "Stop running the commands of a tool through rmia; the tool stays installed",
-		Long: `Disables an addon: rmia no longer passes on the commands of the tool. The tool stays installed
+		Short: "Stop using a command-line tool from rmia; the tool stays installed",
+		Long: `Disables an addon: rmia no longer runs the tool, so rmia init is refused. The tool stays installed
 and keeps working on its own; the command to remove it is printed.
 
 Needs:    nothing.
@@ -282,9 +264,8 @@ Again:    safe.`,
 	}
 }
 
-// addAddonCommands adds the commands of the addons: rmia <addon> for all of them, and the
-// commands neither rmia nor another enabled addon has, without the name. The commands of an addon
-// that is not enabled are there too, to refuse and say how to enable it.
+// addAddonCommands adds the commands rmia passes on to its addons. Those of an addon that is not
+// enabled are there too, to refuse and say how to enable it.
 func addAddonCommands(root *cobra.Command, d Deps) {
 	if d.Home == "" && d.AddonFile == nil {
 		return
@@ -293,94 +274,38 @@ func addAddonCommands(root *cobra.Command, d Deps) {
 	if err != nil {
 		return
 	}
-	taken := map[string]bool{"help": true, "completion": true}
-	for _, cmd := range root.Commands() {
-		taken[cmd.Name()] = true
-		for _, alias := range cmd.Aliases {
-			taken[alias] = true
-		}
-	}
-	claims := map[string]int{}
 	for _, addon := range cliAddons {
-		if _, ok := c.Of(addon.name); ok {
-			for _, name := range addon.commands {
-				claims[name]++
-			}
-		}
-	}
-	disabled := map[string][]string{}
-	for _, addon := range cliAddons {
-		if taken[addon.name] {
-			continue
-		}
 		enabled, ok := c.Of(addon.name)
-		if !ok {
-			root.AddCommand(refuse(addon.name, []string{addon.name}))
-			for _, name := range addon.commands {
-				if !taken[name] && claims[name] == 0 {
-					disabled[name] = append(disabled[name], addon.name)
-				}
-			}
-			continue
-		}
-		root.AddCommand(passOn(d, addon, enabled.Program, addon.name, nil, false))
 		for _, name := range addon.commands {
-			if !taken[name] && claims[name] == 1 {
-				root.AddCommand(passOn(d, addon, enabled.Program, name, []string{name}, true))
+			if ok {
+				root.AddCommand(passOn(d, addon, enabled.Program, name))
+			} else {
+				root.AddCommand(refuse(addon, name))
 			}
 		}
-	}
-	for name, addons := range disabled {
-		root.AddCommand(refuse(name, addons))
 	}
 }
 
-// refuse is a command of addons that are not enabled: it says which one to enable.
-func refuse(name string, addons []string) *cobra.Command {
+func refuse(addon cliAddon, name string) *cobra.Command {
 	return &cobra.Command{
 		Use:                name,
 		Hidden:             true,
 		DisableFlagParsing: true,
 		RunE: func(*cobra.Command, []string) error {
-			if len(addons) == 1 {
-				return fmt.Errorf("rmia %s is a command of the addon %s, which is not enabled on this machine: run rmia addon enable %s first", name, addons[0], addons[0])
-			}
-			return fmt.Errorf("rmia %s is a command of the addons %s, none enabled on this machine: enable one with rmia addon enable <addon>", name, strings.Join(addons, ", "))
+			return fmt.Errorf("rmia %s is a command of the addon %s, which is not enabled on this machine: run rmia addon enable %s first", name, addon.name, addon.name)
 		},
 	}
 }
 
-func passOn(d Deps, addon cliAddon, program, use string, first []string, hidden bool) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:                use,
-		Short:              fmt.Sprintf("Run %s %s (addon %s)", addon.name, strings.Join(first, " "), addon.name),
-		Hidden:             hidden,
+func passOn(d Deps, addon cliAddon, program, name string) *cobra.Command {
+	return &cobra.Command{
+		Use:                name,
+		Short:              fmt.Sprintf("Run %s %s (addon %s)", addon.name, name, addon.name),
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return d.programs().Run(cmd.Context(), program, append(append([]string{}, first...), args...), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return d.programs().Run(cmd.Context(), program, append([]string{name}, args...), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
-	if first == nil {
-		cmd.Use = use + " <command of " + addon.name + ">"
-		cmd.Short = fmt.Sprintf("Run any command of the addon %s, such as rmia %s log", addon.name, addon.name)
-	}
-	return cmd
-}
-
-// sharedCommands are the commands of an addon that rmia has too, which take the name of the addon.
-func sharedCommands(addon cliAddon) []string {
-	root := map[string]bool{"help": true, "completion": true}
-	for _, name := range topNames() {
-		root[name] = true
-	}
-	var shared []string
-	for _, name := range addon.commands {
-		if root[name] {
-			shared = append(shared, name)
-		}
-	}
-	sort.Strings(shared)
-	return shared
 }
 
 var javaVersion = regexp.MustCompile(`version "(\d+)(?:\.(\d+))?`)
