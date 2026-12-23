@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/cml-x/rmia-cli/internal/platform"
 )
 
 // workloadKind is a kind of object the console manages in an environment, each living in a
@@ -260,7 +262,7 @@ func newWorkloadCommand(d Deps, k workloadKind) *cobra.Command {
 	}
 	cmd.AddCommand(
 		newWorkloadListCommand(d, k), newWorkloadStatusCommand(d, k), newWorkloadCreateCommand(d, k),
-		newWorkloadApplyCommand(d, k), newWorkloadRecycleCommand(d, k), newWorkloadDeleteCommand(d, k),
+		newWorkloadApplyCommand(d, k), newWorkloadRecycleCommand(d, k), newWorkloadRollbackCommand(d, k), newWorkloadDeleteCommand(d, k),
 	)
 	if k.isGroup {
 		cmd.AddCommand(newWorkloadBindCommand(d, k), newWorkloadUnbindCommand(d, k))
@@ -611,6 +613,7 @@ func exampleName(k workloadKind) string {
 // workloadApply deploys an object as the Apply button of the console does.
 type workloadApply struct {
 	now, force bool
+	lastBuild  bool
 	workflow   string
 	wait       waitFlag
 }
@@ -639,14 +642,25 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 	if at.grouped {
 		body["component"] = at.component
 	}
+	action := "apply"
+	if a.lastBuild {
+		if a.workflow != "" {
+			return errors.New("give --last-build or --workflow, not both")
+		}
+		action = "redeploy"
+	}
 	var answer struct {
 		Workflow string `json:"workflow"`
+		Build    string `json:"build"`
 	}
-	if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/apply", at.collection, at.app, t.env), body, &answer); err != nil {
+	if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/%s", at.collection, at.app, t.env, action), body, &answer); err != nil {
 		return err
 	}
 	w := cmd.OutOrStdout()
 	fmt.Fprintf(w, "Applying %s in %s with %s\n", at, t.env, answer.Workflow)
+	if answer.Build != "" {
+		fmt.Fprintf(w, "Starting the image of the build %s, without building\n", answer.Build)
+	}
 	var last appState
 	err := a.wait.until(cmd.Context(), func(ctx context.Context) (bool, error) {
 		last = appState{}
@@ -670,14 +684,21 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 func newWorkloadApplyCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	apply := workloadApply{wait: waitFlag{most: d.MaxWait}}
+	about, example := "", "  "+k.path+" apply <name> --wait 5m\n  "+k.path+" apply <name> --workflow component"
+	if k.componentType == "integration" {
+		about = "\n\nWith --last-build, the image of the last successful build is started again with the current\n" +
+			"settings, and nothing is built: when the build succeeded and the deployment did not. The next\n" +
+			"apply without it builds from the source."
+		example += "\n  " + k.path + " apply <name> --last-build --wait 5m"
+	}
 	cmd := &cobra.Command{
 		Use:   "apply <name>",
 		Short: "Deploy " + k.a() + " in the environment, as the Apply button does",
 		Long: k.longOf("Deploys "+k.a()+" in the environment, started as from the console. The workflow is the one of\n"+
-			"the environment, workflow-<environment>; --workflow component runs the one of its component.",
+			"the environment, workflow-<environment>; --workflow component runs the one of its component."+about,
 			k.needs(), "a new revision of the "+k.one+", deployed.", "the workflow run; with --wait, the state once settled.",
 			"safe; every apply deploys a new revision, even with nothing changed. Refused while a\n          deployment is under way, unless --force.", k.path+" status <name>."),
-		Example: "  " + k.path + " apply <name> --wait 5m\n  " + k.path + " apply <name> --workflow component",
+		Example: example,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := s.inEnv(cmd.Context(), d)
@@ -693,19 +714,24 @@ func newWorkloadApplyCommand(d Deps, k workloadKind) *cobra.Command {
 	}
 	s.bindEnv(cmd)
 	apply.bind(cmd)
+	if k.componentType == "integration" {
+		cmd.Flags().BoolVar(&apply.lastBuild, "last-build", false, "start the image of the last successful build again, without building")
+	}
 	return cmd
 }
 
 func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "recycle <name>",
 		Short: "Undeploy " + k.a() + " from the environment, keeping its settings",
 		Long: k.longOf("Undeploys "+k.a()+" from the environment, as the Undeploy entry of the console: what it runs\n"+
-			"is stopped and removed, its settings stay.",
+			"is stopped and removed, its settings stay. When something deployed there depends on it, the topics\n"+
+			"of a cluster or the APIs of an integration, it is refused with their list unless --yes is given.",
 			k.needs(), "nothing deployed of it in the environment.", "a confirmation.", "safe.",
 			k.path+" apply <name> to deploy it again, or "+k.path+" delete <name> --yes."),
-		Example: "  " + k.path + " recycle <name>",
+		Example: "  " + k.path + " recycle <name>\n  " + k.path + " recycle <name> --yes",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := s.inEnv(cmd.Context(), d)
@@ -719,10 +745,90 @@ func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 			if at.grouped {
 				return fmt.Errorf("%s is part of the %s %s, which is undeployed as a whole: %s recycle %s", at, k.inGroup, at.app, groupPathOf(k), at.app)
 			}
+			if !yes {
+				if err := refuseWithDependents(cmd.Context(), t, at); err != nil {
+					return err
+				}
+			}
 			if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/recycle", at.collection, at.app, t.env), map[string]any{}, nil); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "%s undeployed from %s\n", at.app, t.env)
+			return nil
+		},
+	}
+	s.bindEnv(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "undeploy it even though other objects depend on it")
+	return cmd
+}
+
+// refuseWithDependents says what stops working with an application, when something does.
+func refuseWithDependents(ctx context.Context, t target, at located) error {
+	var answer struct {
+		Dependents []struct {
+			Name  string `json:"name"`
+			Alias string `json:"alias"`
+			Type  string `json:"type"`
+		} `json:"dependents"`
+	}
+	err := t.call(ctx, http.MethodGet, t.path("/platform/v1/%s/%s/envs/%s/dependents", at.collection, at.app, t.env), nil, &answer)
+	var refused *platform.APIError
+	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
+		// A platform that does not know the question yet.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("what depends on %s could not be read: %w; --yes undeploys it without the check", at.app, err)
+	}
+	if len(answer.Dependents) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(answer.Dependents))
+	for _, dependent := range answer.Dependents {
+		names = append(names, fmt.Sprintf("%s (%s)", orElseText(dependent.Alias, dependent.Name), dependent.Type))
+	}
+	return fmt.Errorf("nothing is undeployed: %d deployed objects depend on it and would stop working: %s. Confirm with --yes",
+		len(names), strings.Join(names, ", "))
+}
+
+func newWorkloadRollbackCommand(d Deps, k workloadKind) *cobra.Command {
+	var s scope
+	cmd := &cobra.Command{
+		Use:   "rollback <name> <revision>",
+		Short: "Deploy an earlier revision of " + k.a() + " again",
+		Long: k.longOf("Deploys an earlier revision of "+k.a()+" again in the environment, with the settings it had. The\n"+
+			"settings shown in the console stay the last ones saved: the next apply deploys those.",
+			k.needs(), "a deployment of the revision.", "the revision being deployed.",
+			"refused while that revision is the one deployed.",
+			k.path+" status <name>."),
+		Example: "  " + k.path + " rollback <name> <revision>",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			t, err := s.inEnv(cmd.Context(), d)
+			if err != nil {
+				return err
+			}
+			at, err := k.locate(cmd.Context(), t, args[0])
+			if err != nil {
+				return err
+			}
+			if at.grouped {
+				return fmt.Errorf("%s is part of the %s %s, which goes back as a whole: %s rollback %s", at, k.inGroup, at.app, groupPathOf(k), at.app)
+			}
+			revision := t.path("/platform/v1/%s/%s/revisions/%s", at.collection, at.app, args[1])
+			var former struct {
+				Environment string `json:"envName"`
+			}
+			if err := t.call(cmd.Context(), http.MethodGet, revision, nil, &former); err != nil {
+				return fmt.Errorf("revision %s of %s: %w", args[1], at.app, err)
+			}
+			if former.Environment != "" && former.Environment != t.env {
+				return fmt.Errorf("revision %s was deployed in the environment %s, not in %s", args[1], former.Environment, t.env)
+			}
+			if err := t.call(cmd.Context(), http.MethodPost, revision+"/rollback", map[string]any{}, nil); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Revision %s of %s is being deployed in %s\n", args[1], at.app, t.env)
 			return nil
 		},
 	}

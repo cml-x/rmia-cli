@@ -55,7 +55,7 @@ rmia log flow list | create --destination | delete <name>
 rmia capacity list | show | enable | disable   <kind>/<name> [<capacity>]
 rmia app show | components | resources | resource | instances | instance | endpoints
          | revisions | workflow | deployments | deployment   <kind>/<name> [...]
-rmia integration|group list | status <name> | create <name> | set | apply | recycle | delete --yes
+rmia integration|group list | status <name> | create <name> | set | apply [--last-build] | rollback <name> <revision> | recycle [--yes] | delete --yes
 rmia integration create <name> --routes <file>... | --project <p> --ref <tag|branch> [--apply] [--wait]
 rmia integration capacity set|reset <name> <capacity>; rmia group bind|unbind <group> <component>
 rmia api gateway|upstream|instance|auth-gateway|group <same commands>
@@ -63,6 +63,7 @@ rmia stream cluster|user|topic <same commands> [--cluster]
 rmia secret templates | template <t> | list | show | reveal | create <t> <name> --file|--stdin | set | delete --yes
 rmia secret distribute | undistribute <name> [--env]; rmia secret distributions [<name>]
 rmia project list | templates | create <name> [--template] [--no-fetch] | fetch <name> | delete <name> --yes
+rmia project files <name> | read <name> <path> | write <name> -m [--file <path>=<file>]... [--move <old>=<new>]... [--remove <path>]... [--regenerate-pom]
 rmia project push [<folder>] -m [--project] [--branch] [--file]... [--delete] [--dry-run] [--regenerate-pom [--prune-pom]]
 rmia project init [<name>] [--dir] [--description]
 rmia route init [<file>] [--from <uri>] [--id] [--print]

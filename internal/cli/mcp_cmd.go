@@ -23,6 +23,8 @@ var (
 	mcpSecret   = mcpserver.Arg{Name: "name", Description: "the name of the configuration, as secret_list gives it"}
 )
 
+var mcpProject = mcpserver.Arg{Name: "name", Description: "the name of the project, as project_list gives it"}
+
 func mcpArgs(args ...mcpserver.Arg) []mcpserver.Arg { return args }
 
 const mcpProjectCreate = `Create a project, from a template or empty
@@ -34,7 +36,18 @@ The project is created on the platform and its files are written nowhere else: t
 Needs:    business_unit, or the business unit of whoami.
 Writes:   the project in the Git source.
 Again:    refused: the name is taken.
-Next:     resource_create with kind integration and project, to run its routes.`
+Next:     project_write to put its routes in it, then resource_create with kind integration and project, to run them.`
+
+const mcpProjectWrite = `Create, change, rename and delete files of a project, in one commit
+
+Changes the files named and no other, in one commit with message, on the default branch or on branch. file gives each file to create or replace, by its path in the project and its whole content; move renames, as <old path>=<new path>; remove deletes. Routes go under src/main/resources, each file with the resources it names beside it.
+
+regenerate_pom also brings pom.xml up to date in the same commit: the dependencies the routes need are added, and the file is made when there is none. Give true whenever routes change, and always for an empty project, which cannot be built without it.
+
+Needs:    business_unit, or the business unit of whoami.
+Writes:   one commit on the branch of the project.
+Again:    safe; with nothing changed, nothing is sent.
+Next:     resource_create with kind integration and project, or resource_apply when one exists. To run exactly this version, project_release, then ref with its tag.`
 
 const mcpRouteInit = `Give a basic route in the YAML DSL, ready to run
 
@@ -47,9 +60,9 @@ Next:     change the route if needed, then resource_create with kind integration
 // mcpTools are the commands an agent reaches through MCP, one tool each, on rmia mcp serve and on
 // the hosted server. Each of them acts through the API of the platform and nothing else: the
 // commands that reach a server over SSH or read a file of the machine (mcpLocalTools), those that
-// read or write the files of a project on the machine (project create is served without its
-// files), and those that sign in or change the context of the machine stay out of it. So do
-// those that carry the values of a configuration: secret reveal, create and set.
+// read or write a folder of the machine (project create is served without its files, and project
+// write takes them from the call), and those that sign in or change the context of the machine
+// stay out of it. So do those that carry the values of a configuration: secret reveal, create and set.
 var mcpTools = []mcpserver.Entry{
 	{Command: "whoami"},
 	{Command: "bu list"},
@@ -96,15 +109,23 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "app workflow", Args: mcpArgs(mcpAppPart)},
 	{Command: "app instances", Args: mcpArgs(mcpAppPart)},
 	{Command: "app endpoints", Args: mcpArgs(mcpAppPart)},
+	{Command: "app revisions", Args: mcpArgs(mcpAppPart)},
+	{Command: "app deployments", Args: mcpArgs(mcpAppPart)},
+	{Command: "app deployment", Args: mcpArgs(mcpAppPart, mcpserver.Arg{Name: "deployment", Description: "the name of the deployment, as app_deployments gives it"})},
 	{Command: "project list"},
 	{Command: "project templates"},
 	{Command: "project create", Kind: mcpserver.Write, Always: []string{"no-fetch"}, Without: []string{"dir"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the project: lowercase, starting with a letter or a digit, then letters, digits, dashes, dots and underscores, 100 characters at most"}),
 		Description: mcpProjectCreate},
+	{Command: "project files", Args: mcpArgs(mcpProject)},
+	{Command: "project read", Args: mcpArgs(mcpProject, mcpserver.Arg{Name: "path", Description: "the path of the file in the project, as project_files gives it"})},
+	{Command: "project write", Kind: mcpserver.Destructive, Trees: []string{"file"}, Args: mcpArgs(mcpProject), Description: mcpProjectWrite},
+	{Command: "project releases", Args: mcpArgs(mcpProject)},
+	{Command: "project release", Kind: mcpserver.Write, Without: []string{"notes-file"}, Args: mcpArgs(mcpProject)},
 	{Command: "route init", Always: []string{"print"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "file", Description: "the name of the file the route is meant for, such as hello.yaml: it gives the id of the route", Optional: true}),
 		Description: mcpRouteInit},
-	{Command: "project delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the project, as project_list gives it"})},
+	{Command: "project delete", Kind: mcpserver.Destructive, Args: mcpArgs(mcpProject)},
 	{Command: "secret templates"},
 	{Command: "secret template", Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},
 	{Command: "secret list"},
@@ -205,6 +226,8 @@ Writes:   nothing.`),
 			"Deploy an integration, an API object or a messaging object in the environment",
 			`Deploys the object with the workflow of the environment, as from the console. With wait, follows the deployment until it settles and gives the state.
 
+An integration is built from its source first. When its build succeeded and only the deployment failed, for a missing configuration for instance, last_build starts the image already built again, without building.
+
 Writes:   a new revision of the object, deployed.
 Again:    safe; every apply deploys a new revision, even with nothing changed. Refused while a
           deployment is under way, unless force is true.
@@ -213,8 +236,18 @@ Next:     resource_status.`, mcpName),
 			"Undeploy an integration, an API object or a messaging object, keeping its settings",
 			`Undeploys the object from the environment, as the Undeploy entry of the console: what it runs is stopped and removed, its settings stay. Ask the user first.
 
+When other deployed objects depend on it, nothing is undeployed and their list is given: show it to the user, and give yes only once they agree.
+
 Again:    safe.
 Next:     resource_apply to deploy it again, or resource_delete.`, mcpName),
+		mcpFamily("resource_rollback", "rollback", mcpserver.Destructive, mcpKinds,
+			"Deploy an earlier revision of an integration, an API object or a messaging object again",
+			`Deploys an earlier revision again in the environment, with the settings it had. It replaces what runs: ask the user first. An integration built from a branch of a project is built again from what the branch holds now; from a release, from that release. The settings the console shows stay the last ones saved: the next resource_apply deploys those.
+
+Needs:    the version of a revision, as app_revisions gives it.
+Writes:   a deployment of the revision.
+Again:    refused while that revision is the one deployed.
+Next:     resource_status.`, mcpName, mcpserver.Arg{Name: "revision", Description: "the version of the revision, as app_revisions gives it"}),
 		mcpFamily("resource_delete", "delete", mcpserver.Destructive, mcpKinds,
 			"Delete an integration, an API object or a messaging object with its settings",
 			`Deletes the object for good. As in the console, it is refused while the object is deployed in an environment: recycle it first. yes stands for the confirmation of the user: ask them before giving it.
@@ -322,8 +355,8 @@ this machine. They take host, or act on the current server. A server not yet in 
 refused: check its key and accept it in a terminal (--accept-new-host).
 
 rmia login, set-bu, set-env and remote use are not served, nor the commands that work on the
-files of a project on the machine (project init, fetch, push; project_create makes the project
-without writing its files). rmia secret reveal, create and set are not
+files of a project on the machine (project init, fetch, push): project_files, project_read and
+project_write act on its repository instead. rmia secret reveal, create and set are not
 served either: the values of a configuration do not pass through an agent.
 
 Needs:    rmia login, done in a terminal; rmia set-bu and rmia set-env, or business_unit and env

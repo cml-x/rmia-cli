@@ -343,6 +343,13 @@ func remoteFile(ctx context.Context, t target, repo, branch, rel string) (string
 var remoteChanged = regexp.MustCompile(`(?i)\bsha\b|changed|does not match|conflict`)
 
 func commitChanges(ctx context.Context, t target, repo, branch, message, root string, changes []project.Change, w io.Writer) error {
+	return sendChanges(ctx, t, repo, branch, message, changes, func(p string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+	}, w)
+}
+
+// sendChanges makes one commit of the changes, content giving what each file holds.
+func sendChanges(ctx context.Context, t target, repo, branch, message string, changes []project.Change, content func(path string) ([]byte, error), w io.Writer) error {
 	files := make([]map[string]string, len(changes))
 	for i, c := range changes {
 		file := map[string]string{"path": c.Path, "operation": c.Operation}
@@ -350,7 +357,7 @@ func commitChanges(ctx context.Context, t target, repo, branch, message, root st
 			file["sha"] = c.SHA
 		}
 		if c.Operation != project.Delete {
-			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(c.Path)))
+			data, err := content(c.Path)
 			if err != nil {
 				return err
 			}

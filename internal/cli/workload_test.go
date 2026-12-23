@@ -276,3 +276,41 @@ func TestATopicIsFoundByItsNameWithDotsOrDashes(t *testing.T) {
 		}
 	}
 }
+
+func TestRecycleSaysWhatDependsOnItFirst(t *testing.T) {
+	const (
+		states     = "GET /platform/v1/integrations/envs/nabc/states"
+		dependents = "GET /platform/v1/integrations/a1/envs/nabc/dependents"
+		recycle    = "POST /platform/v1/integrations/a1/envs/nabc/recycle"
+		one        = `{"total":1,"dependents":[{"name":"orders-x1","alias":"orders-api","type":"api-instance","application":"a9"}]}`
+	)
+	for name, c := range map[string]struct {
+		answer  string
+		args    []string
+		refused string
+	}{
+		"something depends on it": {one, nil, "orders-api (api-instance)"},
+		"confirmed":               {one, []string{"--yes"}, ""},
+		"nothing depends on it":   {`{"total":0,"dependents":[]}`, nil, ""},
+		"an older platform":       {"!404 Route not found", nil, ""},
+		"it could not be read":    {"!503 the environment does not answer", nil, "--yes undeploys it without the check"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeAPI{answers: map[string]string{states: integrationStates, dependents: c.answer, recycle: `{}`}}
+			_, err := runWith(t, depsWith(inProd(), api), append([]string{"integration", "recycle", "orders"}, c.args...)...)
+			stopped := false
+			for _, call := range api.calls {
+				stopped = stopped || call.method == "POST"
+			}
+			if c.refused == "" {
+				if err != nil || !stopped {
+					t.Fatalf("err = %v, stopped = %v", err, stopped)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.refused) || stopped {
+				t.Fatalf("err = %v, stopped = %v", err, stopped)
+			}
+		})
+	}
+}

@@ -91,7 +91,9 @@ These commands take down or remove something. State what will be lost, then wait
 agreement, even when the request seems to imply it:
 
 - `delete`, in every group; a deleted project loses its code, its history and its releases;
-- `recycle`, which takes down what a part deployed and keeps its settings;
+- `recycle`, which takes down what a part deployed and keeps its settings; refused with the list of
+  what depends on it, show that list before adding `--yes`;
+- `rollback`, which replaces what runs with an earlier revision;
 - `rmia capacity disable`, which removes a capacity with its settings;
 - `rmia cluster disable <addon>`;
 - `rmia project push --delete`; run it with `--dry-run` first and show the list;

@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +45,9 @@ type Entry struct {
 	// Files are the options that take the path of a file. The agent gives each file as a name
 	// and a content, written to a temporary folder for the time of the call.
 	Files []string
+	// Trees are the options written <path>=<file>. The agent gives each file as its path and a
+	// content.
+	Trees []string
 	// Without are the options of the command the tool does not offer.
 	Without []string
 	// Always are the options without a value the tool gives on every call; it does not offer them.
@@ -177,7 +182,7 @@ type tool struct {
 	name, title, description string
 	kind                     Kind
 	args                     []Arg
-	files                    map[string]bool
+	files, trees             map[string]bool
 	without                  map[string]bool
 	always                   []string
 	// kinds describes the kind property of a family; empty for a tool of one command.
@@ -193,7 +198,7 @@ type tool struct {
 }
 
 func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
-	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), without: setOf(append(e.Always, e.Without...)), always: e.Always}
+	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), trees: setOf(e.Trees), without: setOf(append(e.Always, e.Without...)), always: e.Always}
 	cmd, err := t.add(tree, Member{Command: e.Command})
 	if err != nil {
 		return nil, err
@@ -243,7 +248,7 @@ func toolOfFamily(tree *cobra.Command, f Family) (*tool, error) {
 
 // checkFiles refuses a file option no command of the tool has.
 func (t *tool) checkFiles() error {
-	for name := range t.files {
+	for _, name := range slices.Concat(slices.Collect(maps.Keys(t.files)), slices.Collect(maps.Keys(t.trees))) {
 		found := false
 		for _, p := range t.properties {
 			found = found || p.flag == name
@@ -290,8 +295,11 @@ func (t *tool) add(tree *cobra.Command, m Member) (*cobra.Command, error) {
 			description: strings.TrimSuffix(f.Usage, " (required)"),
 			required:    required,
 		}
-		if t.files[f.Name] {
+		switch {
+		case t.files[f.Name]:
 			p.kind = "files"
+		case t.trees[f.Name]:
+			p.kind = "tree"
 		}
 		one.flags[p.name] = p
 		if !t.has(p.name) {
@@ -398,6 +406,15 @@ func schemaOf(p property) map[string]any {
 	case "stringArray", "stringSlice":
 		s["type"] = "array"
 		s["items"] = map[string]any{"type": "string"}
+	case "tree":
+		s["type"] = "array"
+		s["description"] = "files to create or replace, each given by its path and its whole content"
+		s["items"] = map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{"path": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}},
+			"required":             []string{"path", "content"},
+			"additionalProperties": false,
+		}
 	case "files":
 		s["type"] = "array"
 		s["description"] = "files, each given by its name and its content: " + p.description
@@ -503,8 +520,12 @@ func (t *tool) argv(input map[string]any) (argv []string, cleanup func(), err er
 		case !given:
 			continue
 		}
-		if p.kind == "files" {
-			folder, paths, err := writeFiles(p, value)
+		if p.kind == "files" || p.kind == "tree" {
+			write := writeFiles
+			if p.kind == "tree" {
+				write = writeTree
+			}
+			folder, paths, err := write(p, value)
 			if folder != "" {
 				temporary = append(temporary, folder)
 			}
@@ -594,6 +615,33 @@ func writeFiles(p property, value any) (folder string, paths []string, err error
 		paths = append(paths, path)
 	}
 	return folder, paths, nil
+}
+
+// writeTree writes contents given by their path, and gives <path>=<file> for each. The path only
+// names the file to the command: the one on the disk is numbered.
+func writeTree(p property, value any) (folder string, pairs []string, err error) {
+	items, ok := value.([]any)
+	if !ok {
+		return "", nil, fmt.Errorf("%s is a list of files, each with a path and a content", p.name)
+	}
+	folder, err = os.MkdirTemp("", "rmia-files-*")
+	if err != nil {
+		return "", nil, err
+	}
+	for i, item := range items {
+		file, _ := item.(map[string]any)
+		name, _ := file["path"].(string)
+		content, hasContent := file["content"].(string)
+		if name == "" || strings.Contains(name, "=") || !hasContent {
+			return folder, nil, fmt.Errorf("%s: each file has a path, without =, and a content", p.name)
+		}
+		path := filepath.Join(folder, strconv.Itoa(i))
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			return folder, nil, err
+		}
+		pairs = append(pairs, name+"="+path)
+	}
+	return folder, pairs, nil
 }
 
 func flagArgs(p property, value any) ([]string, error) {

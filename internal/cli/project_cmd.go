@@ -173,7 +173,7 @@ files are written in a folder of the current directory, ready to be changed.`,
 	}
 	cmd.AddCommand(
 		newProjectListCommand(d), newProjectTemplatesCommand(d), newProjectCreateCommand(d), newProjectInitCommand(d),
-		newProjectFetchCommand(d), newProjectPushCommand(d), newProjectReleaseCommand(d), newProjectReleasesCommand(d),
+		newProjectFetchCommand(d), newProjectPushCommand(d), newProjectFilesCommand(d), newProjectReadCommand(d), newProjectWriteCommand(d), newProjectReleaseCommand(d), newProjectReleasesCommand(d),
 		newProjectCatalogCommand(d), newProjectDeleteCommand(d), newGitSourceCommand(d),
 	)
 	return cmd
