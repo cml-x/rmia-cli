@@ -167,7 +167,7 @@ family has its description written in the list, since the help of each kind name
 
 The same list backs a server over HTTP, for the agents that cannot start a local command. The
 package `hosted`, the only one outside `internal`, gives its handler; the service that deploys it is
-`backend-dev/mcp-service`, which reads where to listen and which platform to serve, and starts the
+`console-ui/apps/mcp-service`, which reads where to listen and which platform to serve, and starts the
 export of the telemetry.
 
 | Choice | Reason |
