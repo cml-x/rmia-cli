@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,10 +17,15 @@ import (
 // agentOf connects a client to the MCP server of rmia, as an agent's application does.
 func agentOf(t *testing.T, d Deps) *mcp.ClientSession {
 	t.Helper()
-	server, err := NewMCPServer(d, mcpserver.Local)
+	server, err := NewMCPServer(d, mcpserver.All)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return connected(t, server)
+}
+
+func connected(t *testing.T, server *mcp.Server) *mcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverSide, nil); err != nil {
@@ -50,7 +56,7 @@ func TestMCPServesEachToolWithTheHelpAndTheHintsOfItsCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := len(mcpTools) + len(mcpLocalTools) + len(mcpFamilies()); len(listed.Tools) != want {
+	if want := len(mcpTools) + len(mcpFamilies()); len(listed.Tools) != want {
 		t.Fatalf("%d tools for %d entries", len(listed.Tools), want)
 	}
 	tools := map[string]*mcp.Tool{}
@@ -285,60 +291,76 @@ func TestMCPCreatesAProjectWithoutWritingItsFiles(t *testing.T) {
 	}
 }
 
-func TestMCPServesTheSSHCommandsOnTheLocalServerOnly(t *testing.T) {
-	ssh := []string{"remote_init", "remote_list", "remote_cluster_init", "remote_server_add", "remote_private-link_create", "remote_kubectl", "cluster_create"}
-	local := map[string]*mcp.Tool{}
-	listed, err := agentOf(t, Deps{}).ListTools(context.Background(), nil)
+func toolsOf(t *testing.T, server *mcp.Server, err error) map[string]*mcp.Tool {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
+	listed, err := connected(t, server).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := map[string]*mcp.Tool{}
 	for _, tool := range listed.Tools {
-		local[tool.Name] = tool
+		tools[tool.Name] = tool
 	}
-	for _, name := range append(ssh, "cluster_delete") {
-		if local[name] == nil {
-			t.Errorf("%s is not served by rmia mcp serve", name)
-		}
-	}
-	for _, name := range ssh[2:] {
-		if tool := local[name]; tool != nil {
-			if _, offered := tool.InputSchema.(map[string]any)["properties"].(map[string]any)["accept_new_host"]; offered {
-				t.Errorf("%s offers accept_new_host", name)
+	return tools
+}
+
+func TestMCPNeverServesAnAccessToAServer(t *testing.T) {
+	for _, served := range append(mcpserver.Servers(), mcpserver.All) {
+		local, err := NewMCPServer(Deps{}, served)
+		for name := range toolsOf(t, local, err) {
+			if strings.HasPrefix(name, "remote") || name == "cluster_create" {
+				t.Errorf("%s serves %s", served.Name(), name)
 			}
 		}
 	}
-	if hint := local["remote_kubectl"].Annotations.DestructiveHint; hint == nil || !*hint {
-		t.Error("remote_kubectl is not marked as destructive")
-	}
+}
 
-	hosted, err := hostedAgentOf(t, Deps{}).ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	served := map[string]bool{}
-	for _, tool := range hosted.Tools {
-		served[tool.Name] = true
-		if strings.HasPrefix(tool.Name, "remote") {
-			t.Errorf("%s is served by the hosted server", tool.Name)
+func TestMCPDividesTheToolsBetweenTheServers(t *testing.T) {
+	local, err := NewMCPServer(Deps{}, mcpserver.All)
+	all := toolsOf(t, local, err)
+	common := []string{"whoami", "bu_list", "env_list"}
+	holders := map[string]int{}
+	for _, served := range mcpserver.Servers() {
+		local, err := NewMCPServer(Deps{}, served)
+		onMachine := toolsOf(t, local, err)
+		shared, err := NewSharedMCPServer("test", served, func(context.Context, *mcp.CallToolRequest) (Deps, error) { return Deps{}, nil })
+		hosted := toolsOf(t, shared, err)
+		if len(onMachine) != len(hosted) {
+			t.Errorf("%s: %d tools on the machine, %d hosted", served.Name(), len(onMachine), len(hosted))
+		}
+		for name := range onMachine {
+			if hosted[name] == nil {
+				t.Errorf("%s: %s is not hosted", served.Name(), name)
+			}
+			holders[name]++
+		}
+		for _, name := range common {
+			if onMachine[name] == nil {
+				t.Errorf("%s has no %s", served.Name(), name)
+			}
 		}
 	}
-	if served["cluster_create"] || !served["cluster_delete"] {
-		t.Errorf("hosted: cluster_create %v, cluster_delete %v", served["cluster_create"], served["cluster_delete"])
+	for name := range all {
+		want := 1
+		if slices.Contains(common, name) {
+			want = len(mcpserver.Servers())
+		}
+		if holders[name] != want {
+			t.Errorf("%s is on %d servers, not %d", name, holders[name], want)
+		}
+	}
+	if len(holders) != len(all) {
+		t.Errorf("%d tools on the servers, %d in all", len(holders), len(all))
 	}
 }
 
-func TestMCPKubectlSplitsItsArguments(t *testing.T) {
-	ctx := knownServers()
-	dialer := &recordingDialer{}
-	result, err := agentOf(t, Deps{Context: &memContext{}, RemoteFile: ctx, Dialer: dialer, Home: t.TempDir()}).CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "remote_kubectl",
-		Arguments: map[string]any{"arguments": "get pod -n kube-system -l 'app in (a, b)'", "host": "198.51.100.20"},
-	})
-	if err != nil || result.IsError {
-		t.Fatalf("err = %v, result = %+v", err, result)
-	}
-	want := "sudo -n sh -c 'k3s kubectl '\"'\"'get'\"'\"' '\"'\"'pod'\"'\"' '\"'\"'-n'\"'\"' '\"'\"'kube-system'\"'\"' '\"'\"'-l'\"'\"' '\"'\"'app in (a, b)'\"'\"''"
-	if dialer.target.Host != "198.51.100.20" || len(dialer.commands) != 1 || dialer.commands[0] != want {
-		t.Fatalf("target = %+v, commands = %q", dialer.target, dialer.commands)
+func TestMCPNamesTheToolsOfTheOtherServers(t *testing.T) {
+	local, err := NewMCPServer(Deps{}, mcpserver.Infra)
+	bind := toolsOf(t, local, err)["group_bind"]
+	if bind == nil || !strings.Contains(bind.Description, "resource_apply") {
+		t.Fatalf("group_bind = %+v", bind)
 	}
 }

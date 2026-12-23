@@ -50,22 +50,22 @@ type Config struct {
 }
 
 const (
-	// Path is where the MCP endpoint is served. Every other address of the server is under it,
-	// so that the server shares a host with other applications, which route Path to it.
+	// Path is where the server with every tool is served, and the sign-in of all the servers. The
+	// others are at mcpserver.Server.Path. The host is shared with other applications, which
+	// route these paths, and the metadata of each, to this server.
 	Path = "/mcp"
 	// The metadata are found from the root of the host, with the path of what they describe
 	// after them (RFC 9728, RFC 8414), and under Path for an application that looks there.
 	wellKnown     = "/.well-known/"
 	metadataName  = "oauth-protected-resource"
-	metadataPath  = wellKnown + metadataName + Path
 	healthPath    = Path + "/healthz"
 	iconPath      = Path + "/icon.svg"
 	verifiedFor   = time.Minute
 	settingsReads = 30 * time.Second
 )
 
-// NewHandler reads the settings of the platform and builds the handler of the server: the MCP
-// endpoint, the metadata that tell an agent where to sign in, and a health check.
+// NewHandler reads the settings of the platform and builds the handler of the servers: the MCP
+// endpoints, the metadata that tell an agent where to sign in, and a health check.
 func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 	public := strings.TrimRight(cfg.PublicURL, "/")
 	if !strings.HasPrefix(public, "https://") && !strings.HasPrefix(public, "http://") {
@@ -97,44 +97,60 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		(&broker{public: public, clientID: cfg.ClientID, scopes: settings.Scopes, signIn: service, seals: seals}).routes(mux)
 	}
 
-	metadata := mcpauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
-		Resource:               public + Path,
-		AuthorizationServers:   []string{authorizationServer},
-		ScopesSupported:        settings.Scopes,
-		BearerMethodsSupported: []string{"header"},
-		ResourceName:           "RMIA Platform",
-	})
-	// One server for every caller: its tools are read once, and a call runs for who sent it.
-	server, err := cli.NewSharedMCPServer(cfg.Version, mcpserver.Hosted, h.depsOf)
-	if err != nil {
-		return nil, err
-	}
-	server.AddReceivingMiddleware(toolsObserved())
-	endpoint := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
-	signedIn := mcpauth.RequireBearerToken(h.users.verify, &mcpauth.RequireBearerTokenOptions{
-		ResourceMetadataURL:    public + metadataPath,
-		AllowMissingExpiration: true,
-	})
-
-	welcome := home(public+Path, strings.TrimRight(cfg.PlatformURL, "/"))
-	served := bounded(signedIn(endpoint), cfg.MaxAtOnce, cfg.MaxBody)
-	mux.Handle(metadataPath, metadata)
-	mux.Handle(Path+wellKnown+metadataName, metadata)
-	// A person who opens the address of the endpoint in a browser reads what it is for.
-	mux.HandleFunc(Path, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.Header.Get("Authorization") == "" && strings.Contains(r.Header.Get("Accept"), "text/html") {
-			welcome(w, r)
-			return
+	console := strings.TrimRight(cfg.PlatformURL, "/")
+	limited := bounded(cfg.MaxAtOnce, cfg.MaxBody)
+	for _, served := range append([]mcpserver.Server{mcpserver.All}, mcpserver.Servers()...) {
+		if err := h.serve(mux, served, public, authorizationServer, console, limited); err != nil {
+			return nil, err
 		}
-		served.ServeHTTP(w, r)
-	})
-	mux.HandleFunc("GET /{$}", welcome)
+	}
+	mux.HandleFunc("GET /{$}", home(public+Path, console))
 	mux.HandleFunc("GET "+iconPath, showIcon)
 	mux.HandleFunc(healthPath, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
 	})
 	return observed(mux), nil
 }
+
+// serve adds one server: its endpoint, and the metadata that tell where to sign in. The servers
+// share the sign-in, so a token of the user is good for each of them.
+func (h *handler) serve(mux *http.ServeMux, served mcpserver.Server, public, authorizationServer, console string, limited func(http.Handler) http.Handler) error {
+	// One server for every caller: its tools are read once, and a call runs for who sent it.
+	server, err := cli.NewSharedMCPServer(h.cfg.Version, served, h.depsOf)
+	if err != nil {
+		return err
+	}
+	server.AddReceivingMiddleware(toolsObserved())
+	path := served.Path()
+	metadata := mcpauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+		Resource:               public + path,
+		AuthorizationServers:   []string{authorizationServer},
+		ScopesSupported:        h.settings.Scopes,
+		BearerMethodsSupported: []string{"header"},
+		ResourceName:           served.Title(),
+	})
+	mux.Handle(metadataOf(path), metadata)
+	mux.Handle(path+wellKnown+metadataName, metadata)
+
+	endpoint := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
+	signedIn := mcpauth.RequireBearerToken(h.users.verify, &mcpauth.RequireBearerTokenOptions{
+		ResourceMetadataURL:    public + metadataOf(path),
+		AllowMissingExpiration: true,
+	})
+	calls := limited(signedIn(endpoint))
+	welcome := home(public+path, console)
+	// A person who opens the address of the endpoint in a browser reads what it is for.
+	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.Header.Get("Authorization") == "" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			welcome(w, r)
+			return
+		}
+		calls.ServeHTTP(w, r)
+	})
+	return nil
+}
+
+func metadataOf(path string) string { return wellKnown + metadataName + path }
 
 type handler struct {
 	cfg      Config

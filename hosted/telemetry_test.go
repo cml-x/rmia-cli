@@ -95,7 +95,7 @@ func TestAToolCalledIsOneTraceFromTheRequestToThePlatform(t *testing.T) {
 	spans, written := recording(t)
 	p := newPlatform(t)
 	out := &carried{}
-	agent, err := agentAt(t, hostedWith(t, p, Config{HTTP: &http.Client{Transport: out}}).URL, goodToken)
+	agent, err := agentAt(t, hostedWith(t, p, Config{HTTP: &http.Client{Transport: out}}).URL+Path, goodToken)
 	if err != nil {
 		t.Fatal(err)
 	}

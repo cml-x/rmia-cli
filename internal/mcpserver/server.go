@@ -40,8 +40,10 @@ type Arg struct {
 // Entry exposes one command, given by its path without rmia, such as "service status".
 type Entry struct {
 	Command string
-	Kind    Kind
-	Args    []Arg
+	// Server is the server the tool belongs to, or Common.
+	Server Server
+	Kind   Kind
+	Args   []Arg
 	// Files are the options that take the path of a file. The agent gives each file as a name
 	// and a content, written to a temporary folder for the time of the call.
 	Files []string
@@ -64,6 +66,8 @@ func (e Entry) Name() string { return strings.Join(strings.Fields(e.Command), "_
 // Family exposes as one tool the same command of several kinds of objects, such as the status
 // of an integration, of an API gateway and of a topic. The input says which kind is meant.
 type Family struct {
+	// Server is the server the tool belongs to, or Common.
+	Server                   Server
 	Name, Title, Description string
 	Kind                     Kind
 	// KindDescription says what each kind is.
@@ -83,23 +87,6 @@ type Member struct{ Value, Command string }
 // command of rmia the call runs, such as service; empty, the tree has them all.
 type Root func(out io.Writer, only string) *cobra.Command
 
-// Local are the instructions of a server started on the machine of the user, with the session
-// and the context of rmia login, set-bu and set-env.
-const Local = `These tools are commands of the rmia CLI of RMIA Platform: service_status is rmia service status. They act with the rights of the user signed in on this machine, and what they create is what the console shows.
-
-Call whoami first: it gives the business unit and the environment the other tools act in. business_unit and env change them for one call. If it answers "not signed in", ask the user to run rmia login in a terminal.
-` + common
-
-// Hosted are the instructions of a server reached over HTTP, where each call carries the
-// session of its caller and no context is kept between two calls.
-const Hosted = `These tools are commands of the rmia CLI of RMIA Platform: service_status is rmia service status. They act with the rights of the signed-in user, and what they create is what the console shows.
-
-Nothing is kept between two calls: give business_unit, the id of the business unit, on every call, and env, the name or the alias of the environment, on every call that acts in an environment. bu_list gives the business units of the organization: ask the user which one when they did not name it and there are several, and before bu_create makes a new one. env_list gives the environments of a business unit. whoami gives the user and the organization.
-` + common
-
-const common = `
-A state has a label and a signal: green ready, orange not ready, red failed, blue being prepared or deployed, gray not deployed or not activated (a service of the environment that is deploying is gray too). A change is written first (service_set, capacity_enable, resource_set) and reaches the cluster with the apply tool of the part. Integrations, API objects and messaging objects go through the resource_ tools, with their kind. Ask the user before a tool that takes something down or removes it.`
-
 const (
 	settingsProperty    = "settings"
 	settingsDescription = "the settings as a JSON object, with the fields of the form in the console"
@@ -110,26 +97,26 @@ const (
 // tree of its caller, read from the request.
 type Roots func(ctx context.Context, req *mcp.CallToolRequest) (Root, error)
 
-// New builds a server with one tool per entry and one per family, and the instructions given,
-// Local or Hosted. Every call runs in the tree of root.
-func New(version, instructions string, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
-	return build(version, instructions, root, func(context.Context, *mcp.CallToolRequest) (Root, error) { return root, nil }, entries, families, false)
+// New builds a server with the tools of served, one per entry and one per family. Every call runs
+// in the tree of root, on the machine of the user.
+func New(version string, served Server, root Root, entries []Entry, families []Family) (*mcp.Server, error) {
+	return build(version, served, root, func(context.Context, *mcp.CallToolRequest) (Root, error) { return root, nil }, entries, families, false)
 }
 
 // Shared builds one server for many callers, reached over HTTP. The tools are read once, from
 // the tree of shape, which runs nothing; a call runs in the tree roots gives for it. Its callers
 // have no rmia set-bu nor set-env: the answers do not send them there.
-func Shared(version, instructions string, shape Root, roots Roots, entries []Entry, families []Family) (*mcp.Server, error) {
-	return build(version, instructions, shape, roots, entries, families, true)
+func Shared(version string, served Server, shape Root, roots Roots, entries []Entry, families []Family) (*mcp.Server, error) {
+	return build(version, served, shape, roots, entries, families, true)
 }
 
-func build(version, instructions string, shape Root, roots Roots, entries []Entry, families []Family, hosted bool) (*mcp.Server, error) {
+func build(version string, served Server, shape Root, roots Roots, entries []Entry, families []Family, hosted bool) (*mcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
 	server := mcp.NewServer(
-		&mcp.Implementation{Name: "rmia", Title: "RMIA Platform", Version: version},
-		&mcp.ServerOptions{Instructions: instructions},
+		&mcp.Implementation{Name: served.Name(), Title: served.Title(), Version: version},
+		&mcp.ServerOptions{Instructions: served.instructions(hosted)},
 	)
 	tree := shape(io.Discard, "")
 	tools := make([]*tool, 0, len(entries)+len(families))
@@ -152,7 +139,14 @@ func build(version, instructions string, shape Root, roots Roots, entries []Entr
 			named[m.Command] = command{tool: t, member: t.members[i]}
 		}
 	}
+	// The answers name the tools of the other servers too: named holds them all.
 	for _, t := range tools {
+		if !t.server.known() {
+			return nil, fmt.Errorf("mcp tool %q: no server is given for it", t.name)
+		}
+		if !served.offers(t.server) {
+			continue
+		}
 		t.hosted, t.commands = hosted, named
 		server.AddTool(t.definition(), t.handler(roots))
 	}
@@ -181,6 +175,7 @@ type member struct {
 }
 
 type tool struct {
+	server                   Server
 	name, title, description string
 	kind                     Kind
 	args                     []Arg
@@ -200,7 +195,7 @@ type tool struct {
 }
 
 func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
-	t := &tool{name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), trees: setOf(e.Trees), without: setOf(append(e.Always, e.Without...)), always: e.Always}
+	t := &tool{server: e.Server, name: e.Name(), kind: e.Kind, args: e.Args, files: setOf(e.Files), trees: setOf(e.Trees), without: setOf(append(e.Always, e.Without...)), always: e.Always}
 	cmd, err := t.add(tree, Member{Command: e.Command})
 	if err != nil {
 		return nil, err
@@ -233,7 +228,7 @@ func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
 
 func toolOfFamily(tree *cobra.Command, f Family) (*tool, error) {
 	t := &tool{
-		name: f.Name, title: f.Title, description: f.Title + "\n\n" + f.Description,
+		server: f.Server, name: f.Name, title: f.Title, description: f.Title + "\n\n" + f.Description,
 		kind: f.Kind, args: f.Args, files: setOf(f.Files), kinds: f.KindDescription, without: setOf(f.Without),
 	}
 	if len(f.Members) == 0 || strings.TrimSpace(f.KindDescription) == "" {

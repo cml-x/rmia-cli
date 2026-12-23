@@ -138,12 +138,15 @@ its message, so that the agent can correct its call.
 
 | Choice | Reason |
 |---|---|
+| Three servers, `projects`, `operations` and `infra`, beside the one with every tool | Past some forty tools an agent chooses less well, and each description takes room in its context. A tool belongs where its effect is: the code of a project, what runs in an environment, or the environment itself. `whoami`, `bu_list` and `env_list` are on the three |
+| One list for all, each tool declared with its server (`Entry.Server`, `Family.Server`) | `rmia mcp serve` and the hosted server read the same declaration, so they cannot differ. A tool without a server stops the start |
+| The division shows tools and gives no right | The API applies the rights of the user, whichever server the call comes from |
 | A chosen list, `mcpTools` in `internal/cli/mcp_cmd.go` | Each tool takes room in the context of the agent on every request. The list holds what reads, changes and deletes an environment, its parts and its objects |
 | One tool for the same command of ten kinds, `mcpFamilies` | Integrations, groups, API objects and messaging objects share their commands. `resource_status` with a `kind` stands for ten commands; one tool each would be about 135 tools instead of 52 |
 | An option some kinds lack says which kinds take it | `cluster` is for `stream-user` and `stream-topic`; given for another kind, the call is refused before the command runs |
 | `--routes` takes files as a name and a content | Written to a temporary folder for the time of the call, under the name given, which sets the language of the route |
 | `secret reveal`, `create` and `set` left out | The values of a configuration do not pass through an agent; it reads templates, lists, distributes and deletes |
-| `login`, `set-bu`, `set-env`, `remote use` left out; `remote` and `cluster create` local only | They open a browser or change the defaults of the machine. The commands that reach a server over SSH or read a file of the machine are served by `rmia mcp serve` only, without `--accept-new-host`. A tool acts through the API of the platform and nothing else, which the hosted server needs: it has no machine of the user and no key to a server |
+| `login`, `set-bu`, `set-env`, every command of `remote` and `cluster create` left out | They open a browser, change the defaults of the machine, or open an SSH access to a server, which is for a person only. A tool acts through the API of the platform and nothing else |
 | `project init`, `fetch`, `push` left out | They read or write the files of a project on the machine |
 | `project_create` always with `--no-fetch`, without `--dir`, under a description of its own (`Entry.Always`, `Entry.Description`) | The project is made on the platform; its files are written nowhere, and the help of the command would promise a folder |
 | `route_init` always with `--print`, under a description of its own | The route comes back as text, which the agent gives to `resource_create` as `routes`; nothing is written on the machine |
@@ -166,11 +169,11 @@ export of the telemetry.
 
 | Choice | Reason |
 |---|---|
-| A server built per request, over the token of its caller | Nothing is shared between two users. The token stands for the files of `~/.rmia`: it is the session, and the context holds the organization only |
+| A call runs over the token of its caller | Nothing is shared between two users. The token stands for the files of `~/.rmia`: it is the session, and the context holds the organization only |
 | No business unit and no environment kept | The server has no session; the agent gives `business_unit` and `env` on each call, and the instructions of the server say so |
 | The token is checked by asking the sign-in service who it belongs to | Works with a token that is not a JWT; the answer is kept one minute, and gives `whoami` the user and the organization |
 | The token goes to the API as it is | The API applies the rights of the user, as for the console; the server holds no credential of its own |
-| 401 with the address of `/.well-known/oauth-protected-resource/mcp` | It is how an MCP client learns where to sign in (RFC 9728) |
+| 401 with the address of the metadata of the server called, `/.well-known/oauth-protected-resource/mcp` or `/.well-known/oauth-protected-resource/<server>/mcp` | It is how an MCP client learns where to sign in (RFC 9728) |
 | The settings come from `<platform>/api/cli` | The same source as the CLI: sign-in service, API and scopes, per region |
 
 The sign-in service knows one client for this server, with one return address, `<server>/mcp/callback`,
@@ -187,7 +190,8 @@ exchanges at `/mcp/token` a code of the server for the tokens of the sign-in ser
 | The page is confirmed only from the browser that opened it | A value in a cookie and in the sealed request must match; another site cannot make the user confirm |
 | PKCE on both sides | The application proves at `/token` that it started the sign-in; the server does the same with the sign-in service |
 | The tokens are those of the sign-in service | The server issues none and holds none: the API checks them as it checks those of the console |
-| Every address under `/mcp`, the metadata at `/.well-known/<name>/mcp` | The server shares the host of the console, which routes these paths to it; the standards look for the metadata at the root of the host, followed by the path of what they describe |
+| `/projects/mcp`, `/operations/mcp`, `/infra/mcp`, and `/mcp` with every tool | Each has its own metadata, and all name the same sign-in, under `/mcp`: the sign-in service knows one return address. The limit on the calls served together is shared |
+| Every other address under `/mcp`, the metadata at `/.well-known/<name>/<path of the server>` | The server shares the host of the console, which routes these paths to it; the standards look for the metadata at the root of the host, followed by the path of what they describe |
 | Pages after the sign-in pages: same card, same theme cookie, English or French after the browser | A person passes from one to the other in the same sign-in |
 | An application of the machine is named as such, a site by its host | A localhost address tells a person nothing; the host of a site is what lets them refuse a request they did not start |
 | A return address is https, this machine over http, or a scheme of an application | What a hosted application, a local one and a desktop one use; `javascript:` and the like are refused |

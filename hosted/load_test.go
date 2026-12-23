@@ -57,7 +57,7 @@ func TestManyAgentsAreServedTogetherAndTheirTokenIsCheckedOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			agent, err := agentAt(t, server.URL, goodToken)
+			agent, err := agentAt(t, server.URL+Path, goodToken)
 			if err != nil {
 				failures <- err.Error()
 				return

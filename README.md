@@ -117,7 +117,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 67 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 80 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json
@@ -128,12 +128,20 @@ A tool is one command, named after it (`service_status` for `rmia service status
 the help of the command and answering what `-o json` prints. The integrations, the objects of API
 Manager and those of RMIA Event Streams share their tools: `resource_status` takes a `kind`, such
 as `integration` or `stream-topic`. A tool that deletes or undeploys is marked as destructive, so
-that the application can ask first. The commands of `rmia remote` and `cluster create` are served
-by `rmia mcp serve` only, never by the hosted server; a host not yet in `known_hosts` is accepted
-in a terminal only.
+that the application can ask first. The commands of `rmia remote`, which open an SSH access
+to a server, and `cluster create` are never served to an agent.
 
-Every tool acts through the API of the platform and nothing else, apart from the SSH tools of
-`rmia mcp serve` above. Signing in, the context of the machine (`set-bu`, `set-env`, `remote use`)
+The hosted server also divides the same tools between three smaller servers, for an application
+that needs only one part:
+
+| Address | Tools |
+|---|---|
+| `/projects/mcp` | The code of the projects: files, releases, templates, the Camel catalog |
+| `/operations/mcp` | What runs in an environment: integrations, API objects, messaging objects, configurations |
+| `/infra/mcp` | The environments themselves: clusters, targets, services, capacities, links, policies, log routing |
+| `/mcp` | All of them |
+
+Every tool acts through the API of the platform and nothing else. Signing in, the context of the machine (`set-bu`, `set-env`, `remote use`)
 and the commands that work on the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
 `project_create` makes the project without writing its files, and `route_init` gives the text of a route
 without writing it. `bu_list` gives the business units and `bu_create` makes one, on both servers. So do `rmia secret reveal`, `create` and `set`: the values of a configuration do not

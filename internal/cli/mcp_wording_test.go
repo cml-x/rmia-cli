@@ -15,21 +15,11 @@ import (
 // hostedAgentOf connects a client to the server of many callers, as the hosted server builds it.
 func hostedAgentOf(t *testing.T, d Deps) *mcp.ClientSession {
 	t.Helper()
-	server, err := NewSharedMCPServer("test", mcpserver.Hosted, func(context.Context, *mcp.CallToolRequest) (Deps, error) { return d, nil })
+	server, err := NewSharedMCPServer("test", mcpserver.All, func(context.Context, *mcp.CallToolRequest) (Deps, error) { return d, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	serverSide, clientSide := mcp.NewInMemoryTransports()
-	if _, err := server.Connect(ctx, serverSide, nil); err != nil {
-		t.Fatal(err)
-	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "test"}, nil).Connect(ctx, clientSide, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = session.Close() })
-	return session
+	return connected(t, server)
 }
 
 func callText(t *testing.T, agent *mcp.ClientSession, name string, arguments map[string]any) (string, bool) {

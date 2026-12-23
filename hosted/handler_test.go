@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/cml-x/rmia-cli/internal/mcpserver"
 )
 
 // platformOf stands for the console, the sign-in service and the API of a region. It knows one
@@ -139,7 +141,7 @@ func (c withToken) RoundTrip(r *http.Request) (*http.Response, error) {
 func agentAt(t *testing.T, address, token string) (*mcp.ClientSession, error) {
 	t.Helper()
 	transport := &mcp.StreamableClientTransport{
-		Endpoint:             address + Path,
+		Endpoint:             address,
 		HTTPClient:           &http.Client{Transport: withToken{token}},
 		DisableStandaloneSSE: true,
 		MaxRetries:           -1,
@@ -174,12 +176,12 @@ func TestWithoutATokenTheAgentIsToldWhereToSignIn(t *testing.T) {
 		}
 		resp.Body.Close()
 		challenge := resp.Header.Get("WWW-Authenticate")
-		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(challenge, server.URL+metadataPath) {
+		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(challenge, server.URL+metadataOf(Path)) {
 			t.Errorf("%s: %d, WWW-Authenticate = %q", name, resp.StatusCode, challenge)
 		}
 	}
 
-	resp, err := http.Get(server.URL + metadataPath)
+	resp, err := http.Get(server.URL + metadataOf(Path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +201,7 @@ func TestWithoutATokenTheAgentIsToldWhereToSignIn(t *testing.T) {
 
 func TestAToolActsWithTheTokenOfItsCaller(t *testing.T) {
 	p := newPlatform(t)
-	agent, err := agentAt(t, hostedOn(t, p).URL, goodToken)
+	agent, err := agentAt(t, hostedOn(t, p).URL+Path, goodToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +236,7 @@ func TestAToolActsWithTheTokenOfItsCaller(t *testing.T) {
 
 func TestAnAgentCreatesABusinessUnitAsTheConsoleDoes(t *testing.T) {
 	p := newPlatform(t)
-	agent, err := agentAt(t, hostedOn(t, p).URL, goodToken)
+	agent, err := agentAt(t, hostedOn(t, p).URL+Path, goodToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +326,7 @@ func TestAnApplicationSignsTheUserInThroughTheServer(t *testing.T) {
 	var metadata struct {
 		Servers []string `json:"authorization_servers"`
 	}
-	resp, err := http.Get(server.URL + metadataPath)
+	resp, err := http.Get(server.URL + metadataOf(Path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +392,7 @@ func TestAnApplicationSignsTheUserInThroughTheServer(t *testing.T) {
 		t.Fatalf("the sign-in service received %v", got)
 	}
 
-	agent, err := agentAt(t, server.URL, tokens["access_token"].(string))
+	agent, err := agentAt(t, server.URL+Path, tokens["access_token"].(string))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +584,7 @@ func TestThePagesCarryTheIconOfThePlatform(t *testing.T) {
 func TestEveryAddressOfTheServerIsUnderItsPath(t *testing.T) {
 	p := newPlatform(t)
 	server := brokered(t, p)
-	for _, address := range []string{metadataPath, Path + wellKnown + metadataName, authorizationServerPath, Path + wellKnown + authorizationServerName, healthPath, iconPath} {
+	for _, address := range []string{metadataOf(Path), Path + wellKnown + metadataName, authorizationServerPath, Path + wellKnown + authorizationServerName, healthPath, iconPath} {
 		resp, err := http.Get(server.URL + address)
 		if err != nil {
 			t.Fatal(err)
@@ -627,5 +629,45 @@ func TestEveryAddressOfTheServerIsUnderItsPath(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("an application without a token got %d", resp.StatusCode)
+	}
+}
+
+func TestEachServerIsServedAtItsPathWithTheSameSignIn(t *testing.T) {
+	p := newPlatform(t)
+	server := brokered(t, p)
+	for _, served := range append(mcpserver.Servers(), mcpserver.All) {
+		address := server.URL + served.Path()
+		resp, err := http.Post(address, "application/json", strings.NewReader(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if challenge := resp.Header.Get("WWW-Authenticate"); resp.StatusCode != http.StatusUnauthorized || !strings.Contains(challenge, server.URL+metadataOf(served.Path())+`"`) {
+			t.Errorf("%s answered %d, %q", served.Path(), resp.StatusCode, challenge)
+		}
+		for _, found := range []string{metadataOf(served.Path()), served.Path() + wellKnown + metadataName} {
+			resp, err := http.Get(server.URL + found)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var metadata struct {
+				Resource string   `json:"resource"`
+				SignIn   []string `json:"authorization_servers"`
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&metadata)
+			resp.Body.Close()
+			if metadata.Resource != address || len(metadata.SignIn) != 1 || metadata.SignIn[0] != server.URL+Path {
+				t.Errorf("%s = %+v", found, metadata)
+			}
+		}
+
+		session, err := agentAt(t, address, goodToken)
+		if err != nil {
+			t.Fatalf("%s: %v", served.Path(), err)
+		}
+		if name := session.InitializeResult().ServerInfo.Name; name != served.Name() {
+			t.Errorf("%s is named %s", served.Path(), name)
+		}
+		_ = session.Close()
 	}
 }
