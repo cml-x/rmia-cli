@@ -33,6 +33,7 @@ func topCommands() []func(Deps) *cobra.Command {
 		newGroupCommand,
 		newAPICommand,
 		newStreamCommand,
+		newTraceCommand,
 		newSecretCommand,
 		newConfigCommand,
 		newMCPCommand,

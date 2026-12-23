@@ -19,22 +19,24 @@ import (
 // KubeVela application of a collection of application-service: an integration, an API gateway,
 // a messaging cluster… The commands of every kind are built from this description.
 type workloadKind struct {
-	command       string // name of the command: integration, gateway, cluster…
-	path          string // full command, as in the examples: rmia integration, rmia api gateway
-	one, many     string // how people call it
-	collection    string // collection of application-service: integrations, api-gateways…
-	groups        string // collection of the groups it can be a component of, or none
-	componentType string // its type of component; none for a group
-	console       string // base path of the console app showing it, and answering /api/view
-	view          string // kind asked to that /api/view
-	settings      string // what --file and --set hold
-	about         string // the paragraph of the console that tells what it is
-	proposed      bool   // the console proposes a name when none is given
-	inGroup       string // a group it can be added to (--group), or none
-	isGroup       bool   // a group: bound to environments, holding other objects
-	ofCluster     bool   // a user or a topic of a messaging cluster (--cluster)
-	streams       bool   // needs RMIA Event Streams active in the environment
-	example       string // settings of an example create
+	command       string   // name of the command: integration, gateway, cluster…
+	path          string   // full command, as in the examples: rmia integration, rmia api gateway
+	one, many     string   // how people call it
+	collection    string   // collection of application-service: integrations, api-gateways…
+	groups        string   // collection of the groups it can be a component of, or none
+	componentType string   // its type of component; none for a group
+	console       string   // base path of the console app showing it, and answering /api/view
+	view          string   // kind asked to that /api/view
+	settings      string   // what --file and --set hold
+	about         string   // the paragraph of the console that tells what it is
+	proposed      bool     // the console proposes a name when none is given
+	inGroup       string   // a group it can be added to (--group), or none
+	isGroup       bool     // a group: bound to environments, holding other objects
+	ofCluster     bool     // a user or a topic of a messaging cluster (--cluster)
+	streams       bool     // needs RMIA Event Streams active in the environment
+	example       string   // settings of an example create
+	metrics       []string // the groups of metrics RMIA Observe keeps of it; none: it is not observed
+	traced        bool     // RMIA Observe keeps its traces
 }
 
 // clusterLabel ties a user or a topic to its messaging cluster.
@@ -264,6 +266,7 @@ func newWorkloadCommand(d Deps, k workloadKind) *cobra.Command {
 		newWorkloadListCommand(d, k), newWorkloadStatusCommand(d, k), newWorkloadCreateCommand(d, k),
 		newWorkloadApplyCommand(d, k), newWorkloadRecycleCommand(d, k), newWorkloadRollbackCommand(d, k), newWorkloadDeleteCommand(d, k),
 	)
+	cmd.AddCommand(newObserveCommands(d, k)...)
 	if k.isGroup {
 		cmd.AddCommand(newWorkloadBindCommand(d, k), newWorkloadUnbindCommand(d, k))
 	} else {

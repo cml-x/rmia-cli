@@ -24,7 +24,7 @@ import (
 // The program that serves the handler installs the providers; with none, nothing is recorded.
 //
 // Neither the tokens, nor the query of an address (a sign-in returns its code there), nor what
-// a tool is given or answers are reported.
+// a tool is given or answers are reported, but for where and when a reading of RMIA Observe looked.
 const (
 	// TelemetryScope names what the server reports.
 	TelemetryScope = "github.com/cml-x/rmia-cli/hosted"
@@ -154,7 +154,8 @@ func carrying(client *http.Client) *http.Client {
 }
 
 // toolsObserved reports each tool called in a request, under the span of that request, with
-// who called it. It says how the call ended, never what it was given or what it answered.
+// who called it. It says how the call ended, never what it answered; see observedScope for the
+// little it says of what it was given.
 func toolsObserved() mcp.Middleware {
 	tracer := otel.Tracer(TelemetryScope)
 	logger := otel.GetLoggerProvider().Logger(TelemetryScope)
@@ -165,8 +166,10 @@ func toolsObserved() mcp.Middleware {
 				return next(ctx, method, req)
 			}
 			name := ""
+			var scope []attribute.KeyValue
 			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && params != nil {
 				name = params.Name
+				scope = observedScope(params)
 			}
 			if len(name) > maxToolName {
 				name = name[:maxToolName]
@@ -185,6 +188,7 @@ func toolsObserved() mcp.Middleware {
 				attribute.String("user.id", user),
 				attribute.String("rmia.organization.id", organization),
 			}
+			attrs = append(attrs, scope...)
 			started := time.Now()
 			ctx, span := tracer.Start(ctx, method+" "+name, trace.WithAttributes(attrs...))
 			result, err := next(ctx, method, req)

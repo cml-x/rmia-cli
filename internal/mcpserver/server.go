@@ -40,6 +40,8 @@ type Arg struct {
 // Entry exposes one command, given by its path without rmia, such as "service status".
 type Entry struct {
 	Command string
+	// As names the tool when the path of its command does not.
+	As string
 	// Toolset is the group of the tool, or Common.
 	Toolset Toolset
 	Kind    Kind
@@ -60,8 +62,13 @@ type Entry struct {
 	Description string
 }
 
-// Name is the name of the tool: the path of the command, joined by underscores.
-func (e Entry) Name() string { return strings.Join(strings.Fields(e.Command), "_") }
+// Name is the name of the tool: As, or the path of the command joined by underscores.
+func (e Entry) Name() string {
+	if e.As != "" {
+		return e.As
+	}
+	return strings.Join(strings.Fields(e.Command), "_")
+}
 
 // Family exposes as one tool the same command of several kinds of objects, such as the status
 // of an integration, of an API gateway and of a topic. The input says which kind is meant.

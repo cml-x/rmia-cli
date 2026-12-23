@@ -20,6 +20,7 @@ var integrationKind = workloadKind{
 given inline, as files (--routes), or come from a project at a branch or a tag (--project, --ref).
 It lives in an application of its own, or in an integration group (--group).`,
 	proposed: true, inGroup: "integration group",
+	metrics: []string{"camel", "jvm"}, traced: true,
 	example: " orders --routes routes.yaml --apply --wait 5m\n  rmia integration create billing --project billing --ref v1.2.0 --apply",
 }
 
@@ -39,6 +40,7 @@ var apiKinds = []workloadKind{
 		about: `An API gateway receives the calls of the outside on its listeners and routes them to the API
 instances. It is created with its security, backend traffic and client traffic policies.`,
 		proposed: true, example: " edge --file gateway.json",
+		metrics: []string{"http", "traffic"}, traced: true,
 	},
 	{
 		command: "upstream", path: "rmia api upstream", one: "upstream", many: "upstreams",
@@ -76,6 +78,7 @@ var streamKinds = []workloadKind{
 		about: `A messaging cluster of RMIA Event Streams keeps the messages of its topics, on a local disk, in
 an S3 bucket or in PostgreSQL (storage), and lets the clients in through its access points.`,
 		streams: true, example: " bus --file cluster.json",
+		metrics: []string{"clusterTraffic", "clusterMessages", "clusterPerformance"},
 	},
 	{
 		command: "user", path: "rmia stream user", one: "messaging user", many: "messaging users",
