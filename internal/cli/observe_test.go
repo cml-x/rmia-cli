@@ -496,3 +496,50 @@ func TestLargeNumbersAreWrittenPlainly(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestCamelRoutesFollowTheStateOfTheIntegration(t *testing.T) {
+	const state = "GET https://eu.platform.rmia.io/runtime/api/view?kind=integration&name=orders&env=nabc"
+	read := func(answer string, arguments map[string]any) routesAnswer {
+		t.Helper()
+		api := observing(t)
+		observeNow = func() time.Time { return time.Unix(1798005600+86400, 0) }
+		api.at["/metrics/"+unitA+"/routes"] = strings.Replace(routesGroup, `"exchangesFailed","result":[`, `"exchangesInflight","result":[{"metric":{"routeid":"create"},"values":[[1798020300,"3"]]}]},{"id":"exchangesFailed","result":[`, 1)
+		if answer != "" {
+			api.answers[state] = answer
+		}
+		text, failed := callText(t, agentOf(t, observedDeps(api)), "camel_routes", arguments)
+		var got routesAnswer
+		if err := json.Unmarshal([]byte(text), &got); failed || err != nil {
+			t.Fatalf("%v, %s", err, text)
+		}
+		return got
+	}
+	orders := map[string]any{"name": "orders"}
+
+	stopped := read(`{"state":{"label":"Not deployed","signal":"gray"},"instances":[]}`, orders)
+	if r := stopped.Routes[0]; stopped.Started != 0 || stopped.Total != 2 || r.State != "stopped" || r.Inflight != 0 || r.Exchanges != 13 {
+		t.Errorf("stopped = %+v", stopped)
+	}
+	if !strings.Contains(stopped.Note, "not running (Not deployed)") {
+		t.Errorf("note = %q", stopped.Note)
+	}
+
+	running := read(`{"state":{"label":"Running","signal":"green"},"instances":[{"name":"orders-1"}]}`, orders)
+	if r := running.Routes[0]; running.Started != 2 || r.State != "started" || r.Inflight != 3 || strings.Contains(running.Note, "integration is") {
+		t.Errorf("running = %+v", running)
+	}
+
+	failing := read(`{"state":{"label":"Error","signal":"red"},"instances":[{"name":"orders-1"}]}`, orders)
+	if !strings.Contains(failing.Note, "not ready (Error)") {
+		t.Errorf("note = %q", failing.Note)
+	}
+
+	if unread := read("", orders); !strings.Contains(unread.Note, "could not be read") {
+		t.Errorf("note = %q", unread.Note)
+	}
+
+	past := read(`{"state":{"label":"Not deployed","signal":"gray"},"instances":[]}`, with(orders, "until", "2h"))
+	if past.Started != 2 || strings.Contains(past.Note, "not running") {
+		t.Errorf("a period that is over says nothing of today: %+v", past)
+	}
+}

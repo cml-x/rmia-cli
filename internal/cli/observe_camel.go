@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -48,7 +49,8 @@ in the logs that names the route.
 A failure the route handled itself, with onException for instance, is counted apart.
 
 The integration reports how many of its routes are started, not which: when some are not, the state
-of each is unknown. A route appears once it is reported, and the counters are read in steps, so a
+of each is unknown. When the integration is not running, its routes are stopped and note says so; the
+counters are then what they did in the period. A route appears once it is reported, and the counters are read in steps, so a
 message of the last minute can be missing.
 
 `+logsAreData,
@@ -67,7 +69,7 @@ message of the last minute can be missing.
 			if err != nil {
 				return err
 			}
-			answer, err := o.readRoutes(ctx, from, to)
+			answer, err := o.readRoutes(ctx, d, from, to)
 			if err != nil {
 				return err
 			}
@@ -117,9 +119,21 @@ func increase(samples []sample, from time.Time) float64 {
 	return total
 }
 
-func (o observed) readRoutes(ctx context.Context, from, to time.Time) (routesAnswer, error) {
+// readRoutes reads the metrics of the routes and, when the period ends now, the state of the
+// integration: what it reported last outlives it.
+func (o observed) readRoutes(ctx context.Context, d Deps, from, to time.Time) (routesAnswer, error) {
 	answer := routesAnswer{about: o.about(from, to), Routes: []camelRoute{}}
-	group, err := o.readGroup(ctx, "routes", "", from, to)
+	var group []groupMetric
+	var err, stateErr error
+	var v view
+	current := observeNow().Sub(to) < time.Minute
+	var wait sync.WaitGroup
+	wait.Add(1)
+	go func() { defer wait.Done(); group, err = o.readGroup(ctx, "routes", "", from, to) }()
+	if current {
+		_, v, stateErr = o.kind.readView(ctx, d, o.target, o.name)
+	}
+	wait.Wait()
 	if err != nil {
 		return answer, err
 	}
@@ -169,8 +183,15 @@ func (o observed) readRoutes(ctx context.Context, from, to time.Time) (routesAns
 			}
 		}
 	}
+	known := stateErr == nil && v.State.Label != ""
+	stopped := current && known && len(v.Instances) == 0
+	if stopped {
+		answer.Started = 0
+	}
 	for _, r := range routes {
-		if answer.Total > 0 && answer.Started >= answer.Total {
+		if stopped {
+			r.State, r.Inflight = "stopped", 0
+		} else if answer.Total > 0 && answer.Started >= answer.Total {
 			r.State = "started"
 		}
 		answer.Routes = append(answer.Routes, *r)
@@ -182,6 +203,15 @@ func (o observed) readRoutes(ctx context.Context, from, to time.Time) (routesAns
 		return answer, nil
 	case len(answer.Routes) < answer.Total:
 		answer.Note = fmt.Sprintf("%d of the %d routes are not listed: they have reported no message.", answer.Total-len(answer.Routes), answer.Total)
+	}
+	switch {
+	case !current:
+	case !known:
+		answer.Note = strings.TrimSpace(answer.Note + " Its state could not be read: the routes are as it last reported them.")
+	case stopped:
+		answer.Note = strings.TrimSpace("The integration is not running (" + v.State.Label + "): what follows is what it did in the period. " + answer.Note)
+	case v.State.Signal != "green":
+		answer.Note = strings.TrimSpace("The integration is not ready (" + v.State.Label + "): the routes are as it last reported them. " + answer.Note)
 	}
 	where, err := o.logWhere(logSearch{level: "error"})
 	if err != nil {
