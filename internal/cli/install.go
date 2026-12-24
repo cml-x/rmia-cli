@@ -30,7 +30,8 @@ func newRemoteClusterInitCommand(d Deps) *cobra.Command {
 		Short: "Install a k3s server on a host over SSH, with the official k3s script",
 		Long: `Installs a k3s server on a host reached over SSH: checks the host, runs the official script
 of get.k3s.io (its sha256 is printed), writes /etc/rancher/k3s/config.yaml from the options,
-opens port 6443 to the hub only when ufw is active, and waits for the node to be ready.
+allows the hub (--hub-cidr) on port 6443 with ufw, and waits for the node to be ready. ufw is
+never turned on: while it is inactive the rule has no effect, and a warning says so.
 
 The kubeconfig it writes names the public address of the server, ready for rmia cluster create.
 The Traefik of k3s is kept: it publishes the gateways of the platform on ports 80 and 443.

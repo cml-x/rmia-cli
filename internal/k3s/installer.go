@@ -54,6 +54,9 @@ func (i Installer) Install(ctx context.Context, o InstallOptions) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
+	if err := i.warnOpenPorts(ctx); err != nil {
+		return nil, err
+	}
 	return remote.ReadFile(ctx, r, KubeconfigPath)
 }
 
@@ -113,4 +116,18 @@ func (i Installer) openAPI(ctx context.Context, cidrs []string) error {
 		return nil
 	}
 	return host.AllowFrom(ctx, i.Runner, cidrs, apiPort)
+}
+
+// warnOpenPorts comes last, where it is read: without an active ufw the rules hold nothing back.
+// ufw is not turned on here, which could cut SSH.
+func (i Installer) warnOpenPorts(ctx context.Context) error {
+	active, err := host.FirewallActive(ctx, i.Runner)
+	if err != nil || active {
+		return err
+	}
+	fmt.Fprintln(i.Log, `Warning: ufw is not active on this host. Unless a firewall of your provider closes them, ports 6443
+  (API of the cluster) and 10250 (kubelet) are open to anyone who can reach the host. Allow 6443 from
+  the hub only. Before turning ufw on, allow SSH, 80 and 443, and the networks of k3s, 10.42.0.0/16
+  and 10.43.0.0/16.`)
+	return nil
 }

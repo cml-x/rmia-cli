@@ -50,6 +50,12 @@ func AllowFrom(ctx context.Context, r remote.Runner, addresses []string, ports .
 	return runScript(ctx, r, &script)
 }
 
+// FirewallActive tells whether ufw is installed and turned on.
+func FirewallActive(ctx context.Context, r remote.Runner) (bool, error) {
+	out, err := r.Run(ctx, "LC_ALL=C ufw status 2>/dev/null || true", nil)
+	return strings.HasPrefix(string(out), "Status: active"), err
+}
+
 // Allow lets anyone into the ports, for a peer whose address is not fixed.
 func Allow(ctx context.Context, r remote.Runner, ports ...Port) error {
 	var script bytes.Buffer

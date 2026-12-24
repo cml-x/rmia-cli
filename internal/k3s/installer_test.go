@@ -160,3 +160,17 @@ func TestInstallRestartsK3sWhenItRunsAnOlderConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallWarnsWhenTheFirewallIsNotActive(t *testing.T) {
+	for status, warns := range map[string]bool{"Status: active\n\nTo Action From\n": false, "Status: inactive\n": true, "": true} {
+		h := linuxHost()
+		h.rules = append(h.rules, [2]string{"ufw status", status})
+		var log strings.Builder
+		if _, err := (Installer{Runner: h, Log: &log, Poll: time.Millisecond}).Install(context.Background(), InstallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(log.String(), "Warning: ufw is not active"); got != warns {
+			t.Errorf("status %q: warned = %v", status, got)
+		}
+	}
+}

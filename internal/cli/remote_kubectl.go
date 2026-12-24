@@ -18,9 +18,8 @@ func newRemoteKubectlCommand(d Deps) *cobra.Command {
 		Use:   "kubectl <arguments of kubectl>",
 		Short: "Run kubectl on a k3s server, over SSH",
 		Long: `Runs sudo k3s kubectl with the arguments given on the current server of rmia remote use, or on
-the one of --host. It prints what kubectl prints. The API of the cluster is open to the hub only,
-so kubectl runs on the server itself, which knows its cluster: no kubeconfig is needed on this
-machine.
+the one of --host. It prints what kubectl prints. kubectl runs on the server itself, which knows
+its cluster: no kubeconfig is needed on this machine, and port 6443 can stay closed to it.
 
 The options of rmia (--host, --user, --ssh-key) come before the arguments of kubectl; from the
 first argument on, everything goes to kubectl as it is. A single argument that holds spaces, such
