@@ -46,6 +46,9 @@ func (f *fakeAPI) Call(_ context.Context, method, path, businessUnit string, in,
 
 func (f *fakeAPI) Text(_ context.Context, path, businessUnit string) (string, string, error) {
 	f.calls = append(f.calls, apiCall{method: "GET", path: path, businessUnit: businessUnit})
+	if text, ok := f.answers["TEXT "+path]; ok {
+		return text, "", nil
+	}
 	return "[Interface]\n", "prod-erp-wireguard.conf", nil
 }
 

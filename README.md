@@ -70,6 +70,9 @@ rmia cluster enable otel --cluster paris-1
 | `rmia project files`, `rmia project read`, `rmia project write` | List, read and change the files of a project in its repository, without a local copy; `write` puts `--file <path>=<file>`, `--move <old>=<new>` and `--remove <path>` in one commit |
 | `rmia project push` | Sends the files of a folder that differ from the project in one commit, `-m` for its message; `--file` for some files only, `--delete` to remove those absent from the folder, `--dry-run` to list the changes first. `--regenerate-pom` first adds to `pom.xml` the dependencies the routes, the Java code and `.camel.json` need, `--prune-pom` also removes the Camel components none of them names. A `.rmiaignore` at the top of the folder names the paths to leave out |
 | `rmia project init` | Creates a project from Blank Routes, named after the current folder unless a name is given, and writes its files in that folder, which must be empty |
+| `rmia schema` | Lists, reads, checks and publishes the schemas of the business unit: OpenAPI, AsyncAPI, JSON Schema, Avro, Protobuf. `check` says each problem without keeping anything; `publish` checks, then publishes a new version; `create`, `version create` and `draft update` work on drafts; `rules` sets what is checked |
+| `rmia project schema` | `link` copies a published schema into the resources of a project, with those it refers to; `update` replaces the copy by another version. `rmia-schemas.json` says which version and which fingerprint each copy comes from |
+| `rmia route from-schema`, `rmia project from-schema` | Adds to a project, or to a new one, the routes that serve an OpenAPI contract: one per operation, with the checks of the requests. The routes the project has are not changed |
 | `rmia route init [<file>]` | Writes a basic route in the YAML DSL, `routes.yaml` unless named: it starts from `--from` (a timer by default) and logs each body. The route takes the name of the file, else that of its endpoint (`timer-tick`). Nothing is sent to the platform; `--print` prints it instead of writing a file |
 | `rmia project release` / `releases` | Publishes a release on a tag, given with `--tag` or computed with `--next patch\|minor\|major` as the editor suggests it; `--ref` names the branch or commit of a new tag. `releases` lists them |
 | `rmia project catalog` | Reads the catalog of the integration editor: runtimes and versions of Camel, components, kamelets and processors searched as in the editor, and the properties of one of them (`--query` keeps some). Paginated. Files kept in `~/.rmia/catalog` |
@@ -116,7 +119,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 88 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 107 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json
@@ -136,7 +139,7 @@ groups named, separated by commas, and all of them without it:
 | Address | Tools |
 |---|---|
 | `/mcp` | All of them |
-| `/mcp?toolsets=projects` | The code of the projects: files, releases, templates, the Camel catalog |
+| `/mcp?toolsets=projects` | The code of the projects: files, releases, templates, the Camel catalog, and the schemas they use |
 | `/mcp?toolsets=operations` | What runs in an environment: integrations, API objects, messaging objects, configurations |
 | `/mcp?toolsets=infra` | The environments themselves: clusters, targets, services, capacities, links, policies, log routing |
 

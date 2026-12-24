@@ -25,6 +25,15 @@ var (
 
 var mcpProject = mcpserver.Arg{Name: "name", Description: "the name of the project, as project_list gives it"}
 
+var (
+	mcpSchema        = mcpserver.Arg{Name: "name", Description: "the name of the schema, as schema_list gives it"}
+	mcpNewSchema     = mcpserver.Arg{Name: "name", Description: "the name of the schema, or the one to give it: it starts with a letter or a digit, then letters, digits, dashes, dots and underscores"}
+	mcpOneSchema     = mcpserver.Arg{Name: "name", Description: "the name of the schema; without it, the levels are those of the business unit", Optional: true}
+	mcpSchemaVersion = mcpserver.Arg{Name: "version", Description: "the version, as schema_versions gives it"}
+	mcpOfProject     = mcpserver.Arg{Name: "project", Description: "the name of the project, as project_list gives it"}
+	mcpPublished     = mcpserver.Arg{Name: "schema", Description: "the name of the schema, as schema_list gives it; it needs a published version"}
+)
+
 func mcpArgs(args ...mcpserver.Arg) []mcpserver.Arg { return args }
 
 const mcpProjectCreate = `Create a project, from a template or empty
@@ -144,6 +153,27 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "project catalog show", Toolset: mcpserver.Projects, Text: true, Without: []string{"catalog-url", "refresh"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the component, kamelet or processor, as project_catalog_list gives it"}),
 		Description: mcpCatalogShow},
+	{Command: "schema list", Toolset: mcpserver.Projects},
+	{Command: "schema show", Toolset: mcpserver.Projects, Args: mcpArgs(mcpSchema)},
+	{Command: "schema versions", Toolset: mcpserver.Projects, Args: mcpArgs(mcpSchema)},
+	{Command: "schema references", Toolset: mcpserver.Projects, Args: mcpArgs(mcpSchema)},
+	{Command: "schema check", Toolset: mcpserver.Projects, Files: []string{"file"}, Args: mcpArgs(mcpNewSchema)},
+	{Command: "schema publish", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Files: []string{"file"}, Args: mcpArgs(mcpNewSchema)},
+	{Command: "schema create", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Files: []string{"file"}, Args: mcpArgs(mcpNewSchema)},
+	{Command: "schema version create", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Files: []string{"file"}, Args: mcpArgs(mcpSchema)},
+	{Command: "schema version publish", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Args: mcpArgs(mcpSchema, mcpSchemaVersion)},
+	{Command: "schema version state", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive,
+		Args: mcpArgs(mcpSchema, mcpSchemaVersion, mcpserver.Arg{Name: "state", Description: "deprecated, disabled or enabled"})},
+	{Command: "schema draft update", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Files: []string{"file"}, Args: mcpArgs(mcpSchema, mcpSchemaVersion)},
+	{Command: "schema metadata set", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Args: mcpArgs(mcpSchema)},
+	{Command: "schema rules show", Toolset: mcpserver.Projects, Args: mcpArgs(mcpOneSchema)},
+	{Command: "schema rules set", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpOneSchema)},
+	{Command: "schema delete", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpSchema)},
+	{Command: "project schema link", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Args: mcpArgs(mcpOfProject, mcpPublished)},
+	{Command: "project schema update", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpOfProject, mcpPublished)},
+	{Command: "project from-schema", As: "project_from_schema", Toolset: mcpserver.Projects, Kind: mcpserver.Write,
+		Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name to give the project: lowercase, starting with a letter or a digit, then letters, digits, dashes, dots and underscores, 100 characters at most"}, mcpPublished)},
+	{Command: "route from-schema", As: "route_from_schema", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Args: mcpArgs(mcpOfProject, mcpPublished)},
 	{Command: "project delete", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpProject)},
 	{Command: "integration routes", As: "camel_routes", Toolset: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the integration, as resource_list gives it"})},
 	{Command: "trace show", Toolset: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "trace", Description: "the identifier of the trace, as traces_search or a line of logs_read gives it: 32 hexadecimal digits"})},

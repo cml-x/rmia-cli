@@ -67,6 +67,13 @@ rmia project files <name> | read <name> <path> | write <name> -m [--file <path>=
 rmia project push [<folder>] -m [--project] [--branch] [--file]... [--delete] [--dry-run] [--regenerate-pom [--prune-pom]]
 rmia project init [<name>] [--dir] [--description]
 rmia route init [<file>] [--from <uri>] [--id] [--print]
+rmia route from-schema <project> <schema> [--version] [--operations <id>]... [--validation=false] [--branch] [-m]
+rmia project from-schema <name> <schema> [--version] [--operations <id>]... [--validation=false] [--description]
+rmia project schema link | update <project> <schema> [--version] [--branch] [-m]
+rmia schema list [-q] [--type] [--label]... | show <name> [--version] | versions <name> | references <name>
+rmia schema check | publish <name> --file [--type] | create <name> --type --file | version create <name> --file
+rmia schema version publish <name> <version> | version state <name> <version> <state> | draft update <name> <version> --file [--based-on]
+rmia schema metadata set <name> | rules show | set [<name>] | delete <name> [--version] --yes
 rmia project release <project> --tag | --next patch|minor|major [--notes | --notes-file] [--ref] | releases <project>
 rmia project catalog runtimes | list [--kind] [--query] [--tag]... [--provider]... [--page] [--page-size] | show <name> [--kind] [--query]
 rmia project git-source show | set --provider
@@ -98,6 +105,21 @@ makes, extracted without its top folder into a folder that must be absent or emp
 compares the Git blob SHA-1 of each local file with the `sha` the provider gives, and sends the
 differences in one commit, `POST /assets/v1/<bu>/repositories/<repo>/contents`. Each update and
 deletion carries the sha it was compared with, so a project changed in between is refused.
+
+`rmia schema` talks to the schema registry through the project service
+(`/assets/v1/<bu>/schemas`), as the Schemas pages do. A schema is named by its identifier; the
+numbers and the group the registry keeps are not shown. `check` posts to `schema-checks`, which
+tries the content on a copy the registry then drops. The platform keeps no list of the projects
+that hold a copy of a schema: the helps say so where it matters.
+
+| Choice | Reason |
+|---|---|
+| A project gets a copy of a published version, recorded in `rmia-schemas.json` with its fingerprints | The integration starts without the registry, and a new version changes nothing until it is asked for |
+| A YAML content is written in JSON | The build reads the YAML files among the resources as routes; the integration editor writes JSON too |
+| A copy changed by hand is not replaced | The change would be lost without a word |
+| The routes of a contract carry the names and the files of the integration editor: `direct:<operationId>`, `route-<operationId>`, one file per tag, `rest-api.camel.yaml` | A project started here is continued there |
+| The REST definition does not name the contract beside its verbs, and a verb does not repeat the id of its route | Camel 4.8 and 4.22 refuse to start with either one. Naming the contract alone starts, but Camel 4.22 answers 404 to every call when the contract has no base path |
+| `clientRequestValidation` on, with the required body given as a parameter | Camel then refuses a request without a required parameter or body, or with a value, a content type or a JSON that is wrong. It does not compare the fields of the body with their schema |
 
 `--regenerate-pom` finds the dependencies with `internal/pom`, a port of the inspection of
 `@orsetra/camel-pom-gen`, which the Web IDE uses, on the same catalog file

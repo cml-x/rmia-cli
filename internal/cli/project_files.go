@@ -307,29 +307,40 @@ Next:     rmia project release <name> --next patch, for an integration to run ex
 	return cmd
 }
 
+// checkout writes the files of a project in a temporary folder, to be removed with done.
+func checkout(ctx context.Context, t target, repo repository, name, ref string) (root string, done func(), err error) {
+	parent, err := os.MkdirTemp("", "rmia-project-*")
+	if err != nil {
+		return "", func() {}, err
+	}
+	done = func() { os.RemoveAll(parent) }
+	root = filepath.Join(parent, "files")
+	if err := os.Mkdir(root, 0o700); err != nil || repo.Empty {
+		return root, done, err
+	}
+	data, _, err := t.api.Download(ctx, t.path("/assets/v1/repositories/%s/%s/archive", t.businessUnit, name)+"?ref="+url.QueryEscape(ref), t.businessUnit)
+	if err != nil {
+		return root, done, err
+	}
+	_, err = project.Extract(data, root)
+	return root, done, err
+}
+
 // addPom computes pom.xml from the project as the commit leaves it.
 func addPom(ctx context.Context, t target, repo repository, name, ref string, changes edit) error {
 	if _, given := changes[pom.File]; given {
 		return fmt.Errorf("give %s or --regenerate-pom, not both", pom.File)
 	}
-	parent, err := os.MkdirTemp("", "rmia-project-*")
+	root, done, err := checkout(ctx, t, repo, name, ref)
+	defer done()
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(parent)
-	root := filepath.Join(parent, "files")
-	if err := os.Mkdir(root, 0o700); err != nil {
-		return err
-	}
-	if !repo.Empty {
-		data, _, err := t.api.Download(ctx, t.path("/assets/v1/repositories/%s/%s/archive", t.businessUnit, name)+"?ref="+url.QueryEscape(ref), t.businessUnit)
-		if err != nil {
-			return err
-		}
-		if _, err := project.Extract(data, root); err != nil {
-			return err
-		}
-	}
+	return addPomFrom(root, t.businessUnit, name, changes)
+}
+
+// addPomFrom is addPom for a project whose files are already in root.
+func addPomFrom(root, businessUnit, name string, changes edit) error {
 	for p, content := range changes {
 		file := filepath.Join(root, filepath.FromSlash(p))
 		if content == nil {
@@ -345,7 +356,7 @@ func addPom(ctx context.Context, t target, repo repository, name, ref string, ch
 			return err
 		}
 	}
-	res, err := pom.Regenerate(root, t.businessUnit, name, false)
+	res, err := pom.Regenerate(root, businessUnit, name, false)
 	if errors.Is(err, pom.ErrOwnPom) {
 		return fmt.Errorf("%w: write without --regenerate-pom", err)
 	}

@@ -174,7 +174,7 @@ files are written in a folder of the current directory, ready to be changed.`,
 	cmd.AddCommand(
 		newProjectListCommand(d), newProjectTemplatesCommand(d), newProjectCreateCommand(d), newProjectInitCommand(d),
 		newProjectFetchCommand(d), newProjectPushCommand(d), newProjectFilesCommand(d), newProjectReadCommand(d), newProjectWriteCommand(d), newProjectReleaseCommand(d), newProjectReleasesCommand(d),
-		newProjectCatalogCommand(d), newProjectDeleteCommand(d), newGitSourceCommand(d),
+		newProjectCatalogCommand(d), newProjectSchemaCommand(d), newProjectFromSchemaCommand(d), newProjectDeleteCommand(d), newGitSourceCommand(d),
 	)
 	return cmd
 }
@@ -393,18 +393,7 @@ Next:     change the files, then rmia project push.`,
 				Data repository `json:"data"`
 			}
 			if templateName != "" {
-				owner, repo, ok := strings.Cut(templateName, "/")
-				if !ok || owner == "" || repo == "" {
-					return errors.New("give the template as <owner>/<name>, as rmia project templates lists it")
-				}
-				body := map[string]any{
-					"name": name, "owner": t.businessUnit, "private": true,
-					"git_content": true, "git_hooks": true, "topics": true, "labels": true,
-				}
-				if description != "" {
-					body["description"] = description
-				}
-				if err := t.call(cmd.Context(), http.MethodPost, t.path("/assets/v1/repositories/%s/%s/generate", owner, repo), body, &created); err != nil {
+				if created.Data, err = generateProject(cmd.Context(), t, name, templateName, description); err != nil {
 					return err
 				}
 				fmt.Fprintf(w, "Project %s created from %s\n", created.Data.Name, templateName)
@@ -431,6 +420,25 @@ Next:     change the files, then rmia project push.`,
 	cmd.Flags().BoolVar(&noFetch, "no-fetch", false, "create the project only, without writing its files here")
 	s.bindBusinessUnit(cmd)
 	return cmd
+}
+
+func generateProject(ctx context.Context, t target, name, template, description string) (repository, error) {
+	var created struct {
+		Data repository `json:"data"`
+	}
+	owner, repo, ok := strings.Cut(template, "/")
+	if !ok || owner == "" || repo == "" {
+		return created.Data, errors.New("give the template as <owner>/<name>, as rmia project templates lists it")
+	}
+	body := map[string]any{
+		"name": name, "owner": t.businessUnit, "private": true,
+		"git_content": true, "git_hooks": true, "topics": true, "labels": true,
+	}
+	if description != "" {
+		body["description"] = description
+	}
+	err := t.call(ctx, http.MethodPost, t.path("/assets/v1/repositories/%s/%s/generate", owner, repo), body, &created)
+	return created.Data, err
 }
 
 // mustBeFree refuses a folder that holds files, before anything is created on the platform.

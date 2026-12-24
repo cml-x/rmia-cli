@@ -16,14 +16,15 @@ const routeFrom = "timer:tick?period=10000"
 func newRouteCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "route",
-		Short: "Write Camel routes in the YAML DSL on this machine",
-		Long: `Routes are the code an integration runs: Apache Camel routes, here in the YAML DSL. These
-commands write them on this machine and send nothing to the platform; rmia integration create
---routes sends them.`,
+		Short: "Write Camel routes in the YAML DSL, from nothing or from a contract",
+		Long: `Routes are the code an integration runs: Apache Camel routes, here in the YAML DSL. rmia route init
+writes one on this machine and sends nothing to the platform; rmia integration create --routes
+sends it. rmia route from-schema adds to a project the routes that serve an OpenAPI contract.`,
 		Example: `  rmia route init
-  rmia route init orders.yaml --from "kafka:orders?brokers=bus:9092"`,
+  rmia route init orders.yaml --from "kafka:orders?brokers=bus:9092"
+  rmia route from-schema shop orders`,
 	}
-	cmd.AddCommand(newRouteInitCommand(d))
+	cmd.AddCommand(newRouteInitCommand(d), newRouteFromSchemaCommand(d))
 	return cmd
 }
 
