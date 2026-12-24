@@ -81,7 +81,7 @@ keeps the logs on the platform and takes no setting; the others take the setting
 form in the console, given with --file or --set.`,
 		Example: `  rmia log destination list
   rmia log destination create default
-  rmia log destination delete loki-x1y2z3`,
+  rmia log destination delete loki-x1y2z3 --yes`,
 	}
 
 	var listScope scope
@@ -168,20 +168,25 @@ Next:     rmia log flow create --destination <name>, then rmia service apply log
 	createScope.bindEnv(create)
 
 	var deleteScope scope
+	var yes bool
 	remove := &cobra.Command{
 		Use:   "delete <name>",
 		Short: "Remove a destination of the logs",
 		Long: `Removes a destination from the Log Exporter, as the console does; the next apply of the Log
 Exporter takes it away. Flows that still name it keep its name.
+--yes stands for the confirmation.
 
 ` + logNeeds + `
 Writes:   removes the destination from the platform.
 Prints:   that it is removed.
 Again:    a destination already removed is not found.
 Next:     rmia service apply logging.`,
-		Example: `  rmia log destination delete loki-x1y2z3`,
+		Example: `  rmia log destination delete loki-x1y2z3 --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the destination " + args[0])
+			}
 			t, err := deleteScope.inEnv(cmd.Context(), d)
 			if err != nil {
 				return err
@@ -194,6 +199,8 @@ Next:     rmia service apply logging.`,
 		},
 	}
 	deleteScope.bindEnv(remove)
+	remove.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	requireFlags(remove, "yes")
 
 	cmd.AddCommand(list, create, remove)
 	return cmd
@@ -208,7 +215,7 @@ of it, with the settings of its form in the console (parser, filter, enrichment)
 --file or --set.`,
 		Example: `  rmia log flow list
   rmia log flow create --destination default-ab12cd
-  rmia log flow delete flow-a1b2c3`,
+  rmia log flow delete flow-a1b2c3 --yes`,
 	}
 
 	var listScope scope
@@ -296,20 +303,25 @@ Next:     rmia service apply logging --wait 5m.`,
 	createScope.bindEnv(create)
 
 	var deleteScope scope
+	var yes bool
 	remove := &cobra.Command{
 		Use:   "delete <name>",
 		Short: "Remove a log flow",
 		Long: `Removes a flow from the Log Exporter, as the console does; the next apply of the Log Exporter
 takes it away.
+--yes stands for the confirmation.
 
 ` + logNeeds + `
 Writes:   removes the flow from the platform.
 Prints:   that it is removed.
 Again:    a flow already removed is not found.
 Next:     rmia service apply logging.`,
-		Example: `  rmia log flow delete flow-a1b2c3`,
+		Example: `  rmia log flow delete flow-a1b2c3 --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the flow " + args[0])
+			}
 			t, err := deleteScope.inEnv(cmd.Context(), d)
 			if err != nil {
 				return err
@@ -322,6 +334,8 @@ Next:     rmia service apply logging.`,
 		},
 	}
 	deleteScope.bindEnv(remove)
+	remove.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	requireFlags(remove, "yes")
 
 	cmd.AddCommand(list, create, remove)
 	return cmd

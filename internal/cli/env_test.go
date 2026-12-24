@@ -137,7 +137,7 @@ func TestEnvDeleteNamesWhatIsLeftAsTheConsoleDoes(t *testing.T) {
 		"GET /cloud/v1/environments/nabc/links":    `{"links":[{"name":"erp"}]}`,
 		"GET /cloud/v1/environments/nabc/policies": `{"policies":[]}`,
 	}}
-	_, err := runWith(t, depsWith(inBusinessUnit(nil), api), "env", "delete", "production")
+	_, err := runWith(t, depsWith(inBusinessUnit(nil), api), "env", "delete", "production", "--yes")
 	if err == nil || !strings.Contains(err.Error(), "delete first: Integration Engine, the link erp") {
 		t.Fatalf("err = %v", err)
 	}
@@ -149,7 +149,7 @@ func TestEnvDeleteNamesWhatIsLeftAsTheConsoleDoes(t *testing.T) {
 func TestEnvDeleteOfAnEmptyEnvironmentForgetsItWhenChosen(t *testing.T) {
 	api := &fakeAPI{answers: map[string]string{"GET /cloud/v1/environments": envList}}
 	ctx := inBusinessUnit(&config.Named{ID: "nabc"})
-	if _, err := runWith(t, depsWith(ctx, api), "env", "delete", "nabc"); err != nil {
+	if _, err := runWith(t, depsWith(ctx, api), "env", "delete", "nabc", "--yes"); err != nil {
 		t.Fatal(err)
 	}
 	if api.last("DELETE").path != "/cloud/v1/environments/nabc" || ctx.c.Environment != nil {
@@ -313,7 +313,7 @@ func TestCapacityEnableAndDisableCallTheCapacityOfThePart(t *testing.T) {
 	if _, ok := api.last("PUT").body["properties"].(map[string]any)["destinations"]; !ok {
 		t.Fatalf("body = %+v", api.last("PUT").body)
 	}
-	out, err = runWith(t, d, "capacity", "disable", "link/erp", "pl-destinations")
+	out, err = runWith(t, d, "capacity", "disable", "link/erp", "pl-destinations", "--yes")
 	if err != nil || !strings.Contains(out, "disabled") {
 		t.Fatalf("%v\n%s", err, out)
 	}

@@ -13,6 +13,14 @@ func TestADeletionWithYesFalseIsRefusedBeforeThePlatformIsCalled(t *testing.T) {
 		{"integration", "delete", "orders", "--yes=false"},
 		{"stream", "topic", "delete", "orders", "--yes=false"},
 		{"secret", "delete", "orders-db", "--yes=false"},
+		{"env", "delete", "production", "--yes=false"},
+		{"target", "delete", "paris-dev", "--yes=false"},
+		{"service", "delete", "logging", "--yes=false"},
+		{"link", "delete", "erp", "--yes=false"},
+		{"policy", "delete", "web", "--yes=false"},
+		{"log", "destination", "delete", "loki-1", "--yes=false"},
+		{"log", "flow", "delete", "flow-1", "--yes=false"},
+		{"capacity", "disable", "link/erp", "pl-destinations", "--yes=false"},
 	} {
 		api := &fakeAPI{answers: map[string]string{}}
 		_, err := runWith(t, depsWith(inBusinessUnit(nil), api), command...)
@@ -96,5 +104,22 @@ func TestARouteWithoutFileIsNamedAfterItsEndpoint(t *testing.T) {
 	}
 	if r := readRoute(t, out)[0].Route; r.ID != "timer-tick" {
 		t.Errorf("route = %+v", r)
+	}
+}
+
+func TestEveryMCPToolThatDeletesAsksForAConfirmation(t *testing.T) {
+	listed, err := agentOf(t, Deps{}).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range listed.Tools {
+		if !strings.HasSuffix(tool.Name, "_delete") && !strings.HasSuffix(tool.Name, "_recycle") && tool.Name != "capacity_disable" {
+			continue
+		}
+		schema, _ := tool.InputSchema.(map[string]any)
+		properties, _ := schema["properties"].(map[string]any)
+		if _, asked := properties["yes"]; !asked {
+			t.Errorf("%s does not take yes", tool.Name)
+		}
 	}
 }

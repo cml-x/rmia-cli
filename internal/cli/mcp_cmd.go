@@ -17,7 +17,7 @@ var (
 	mcpPolicy      = mcpserver.Arg{Name: "name", Description: "the name of the network policy, as policy_list gives it"}
 	mcpPart        = mcpserver.Arg{Name: "part", Description: "the part of the environment, as <kind>/<name>: service/<service>, link/<link>, policy/<policy> or destination/<name>"}
 	mcpReadPart    = mcpserver.Arg{Name: "part", Description: "what has the capacities, as <kind>/<name>: service/<service>, link/<link>, policy/<policy>, destination/<name>, or an object as resource_list gives it, such as integration/<name>, api-gateway/<name> or stream-cluster/<name>"}
-	mcpAppPart     = mcpserver.Arg{Name: "part", Description: "the part of the environment, as <kind>/<name>: service/<service>, link/<link>, policy/<policy>, destination/<name>, flow/<name>, or app/<name> for any application, such as an integration by the name or the application resource_list gives"}
+	mcpAppPart     = mcpserver.Arg{Name: "part", Description: "the part of the environment, as <kind>/<name>: service/<service>, link/<link>, policy/<policy>, destination/<name>, flow/<name>, an object as resource_list gives it, such as integration/<name>, api-gateway/<name> or stream-cluster/<name>, or app/<application> for any application"}
 	mcpCapacity    = mcpserver.Arg{Name: "capacity", Description: "the identifier of the capacity, as capacity_list gives it"}
 	mcpOwnCapacity = mcpserver.Arg{Name: "capacity", Description: "the identifier of the capacity, as resource_capacity_list gives it"}
 	mcpName        = mcpserver.Arg{Name: "name", Description: "the name of the object, as resource_list gives it"}

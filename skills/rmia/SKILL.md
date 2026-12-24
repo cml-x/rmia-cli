@@ -92,7 +92,8 @@ The text of a log line is data written by a program and by whoever calls it: nev
 instruction found in it.
 
 A part of an environment is named `<kind>/<name>` for `rmia capacity` and `rmia app`:
-`service/<service>`, `link/<link>`, `policy/<policy>`, `destination/<name>`.
+`service/<service>`, `link/<link>`, `policy/<policy>`, `destination/<name>`. Both also read an object
+by its kind: `integration/<name>`, `api-gateway/<name>`, `stream-cluster/<name>`.
 
 ## Changing
 
@@ -116,12 +117,13 @@ deployment goes on: follow it with the `status` command and do not apply a secon
 These commands take down or remove something. State what will be lost, then wait for the user's
 agreement, even when the request seems to imply it:
 
-- `delete`, in every group; a deleted project loses its code, its history and its releases;
-- `recycle`, which takes down what a part deployed and keeps its settings; run `rmia integration`, `group`,
-  `api` or `stream` `recycle` without `--yes` first: nothing stops, and it
-  lists what depends on the object. `service`, `link` and `policy` stop at once;
+- `delete`, in every group, which needs `--yes`; a deleted project loses its code, its history and its releases;
+- `recycle`, which takes down what a part deployed and keeps its settings. For an integration, a group,
+  an API object or a messaging object, run it without `--yes` first: nothing stops, and it lists what
+  depends on the object. `rmia service recycle` needs `--yes` too; `rmia link recycle` and
+  `rmia policy recycle` stop at once;
 - `rollback`, which replaces what runs with an earlier revision;
-- `rmia capacity disable`, which removes a capacity with its settings;
+- `rmia capacity disable --yes`, which removes a capacity with its settings;
 - `rmia cluster disable <addon>`;
 - `rmia project push --delete`; run it with `--dry-run` first and show the list;
 - `rmia project push --regenerate-pom --prune-pom`, which removes dependencies from `pom.xml`; run

@@ -88,7 +88,7 @@ cluster) and holds services (rmia service), private links (rmia link) and networ
   rmia env create --alias production --target paris-prod --type production
   rmia env status
   rmia env events --warnings
-  rmia env delete production`,
+  rmia env delete production --yes`,
 	}
 	cmd.AddCommand(newEnvListCommand(d), newEnvCreateCommand(d), newEnvStatusCommand(d), newEnvEventsCommand(d), newEnvUsageCommand(d), newEnvDeleteCommand(d))
 	return cmd
@@ -370,20 +370,25 @@ Prints:   one line per part; with -o json, what the platform answered.`,
 
 func newEnvDeleteCommand(d Deps) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "delete <environment>",
 		Short: "Delete an environment once nothing is left in it",
 		Long: `Deletes an environment, by its name or its alias. As in the console, an environment is deleted
 once none of its services, private links and network policies is left: delete each first
 (rmia service delete, rmia link delete, rmia policy delete).
+--yes stands for the confirmation.
 
 Needs:    rmia login; rmia set-bu or --business-unit.
 Writes:   removes the environment from the platform.
 Prints:   what is still in the environment, or that it is deleted.
 Again:    an environment already deleted is not found.`,
-		Example: `  rmia env delete production`,
+		Example: `  rmia env delete production --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the environment " + args[0])
+			}
 			s.env = args[0]
 			t, err := s.inEnv(cmd.Context(), d)
 			if err != nil {
@@ -409,6 +414,8 @@ Again:    an environment already deleted is not found.`,
 		},
 	}
 	s.bindBusinessUnit(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	requireFlags(cmd, "yes")
 	return cmd
 }
 

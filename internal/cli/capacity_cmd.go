@@ -191,7 +191,7 @@ Those are set and taken back by the command of the object, such as rmia integrat
 		Example: `  rmia capacity list service/integration-engine
   rmia capacity show service/integration-engine cis-registry
   rmia capacity enable service/integration-engine cis-registry --file registry.json
-  rmia capacity disable destination/loki-main loki-tls`,
+  rmia capacity disable destination/loki-main loki-tls --yes`,
 	}
 	cmd.AddCommand(newCapacityListCommand(d), newCapacityShowCommand(d), newCapacityEnableCommand(d), newCapacityDisableCommand(d))
 	return cmd
@@ -377,21 +377,26 @@ Next:     apply the part: rmia service apply <service>, rmia link apply <link>, 
 
 func newCapacityDisableCommand(d Deps) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "disable <kind>/<name> <capacity>",
 		Short: "Disable a capacity, removing it and its settings",
 		Long: `Removes a capacity and its settings from a part, as Reset does in the console.
 
 ` + capacityParts + `
+--yes stands for the confirmation.
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   removes the capacity from the platform.
 Prints:   that the capacity is disabled, or that it was not enabled.
 Again:    safe.
 Next:     apply the part.`,
-		Example: `  rmia capacity disable destination/loki-main loki-tls`,
+		Example: `  rmia capacity disable destination/loki-main loki-tls --yes`,
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the capacity " + args[1] + " of " + args[0])
+			}
 			kind, name, err := partArg(args[0], capacityKinds)
 			if err != nil {
 				return err
@@ -415,5 +420,7 @@ Next:     apply the part.`,
 		},
 	}
 	s.bindEnv(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm that the capacity and its settings are removed")
+	requireFlags(cmd, "yes")
 	return cmd
 }

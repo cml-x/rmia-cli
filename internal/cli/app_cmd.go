@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -14,7 +16,18 @@ import (
 // The application of the platform behind a part of an environment, read as the detail pages of
 // the console read an application. Every subcommand reads; none changes anything.
 
-var appKinds = []string{"service", "link", "policy", "destination", "flow", "app"}
+var appKinds = append([]string{"service", "link", "policy", "destination", "flow", "app"}, objectParts()...)
+
+// objectKinds are the objects by the name of their kind in a part, the one of the MCP tools.
+func objectKinds() map[string]workloadKind {
+	kinds := map[string]workloadKind{"integration-group": integrationGroupKind, "integration": integrationKind}
+	for _, k := range slices.Concat(apiKinds, streamKinds) {
+		kinds[k.part()] = k
+	}
+	return kinds
+}
+
+func objectParts() []string { return slices.Sorted(maps.Keys(objectKinds())) }
 
 const appParts = `The part is given as <kind>/<name>:
   service/<service>        a service: integration-engine, event-streams, logging, secret-service
@@ -22,8 +35,13 @@ const appParts = `The part is given as <kind>/<name>:
   policy/<policy>          a network policy
   destination/<name>       a destination of the logs
   flow/<name>              a flow of the logs
-  app/<application>        any application of the environment, by its name or its alias: an integration,
-                           an API gateway, a topic…`
+  integration/<name>       an integration; also integration-group
+  api-gateway/<name>       an object of API Manager; also api-upstream, api-instance, api-auth-gateway,
+                           api-group
+  stream-cluster/<name>    an object of Event Streams; also stream-user, stream-topic
+  app/<application>        any application of the environment, by its name or its alias
+
+An object that is part of a group is read with the application of its group.`
 
 const appNeeds = `Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   nothing.`
@@ -99,6 +117,13 @@ func appRead(d Deps, s *scope, out *outputFlag, cmd *cobra.Command, part, sectio
 	t, err := s.inEnv(cmd.Context(), d)
 	if err != nil {
 		return err
+	}
+	if k, ok := objectKinds()[kind]; ok {
+		at, err := k.locate(cmd.Context(), t, name)
+		if err != nil {
+			return err
+		}
+		kind, name = "app", at.app
 	}
 	path := t.path("/cloud/v1/environments/%s/apps/%s/%s", t.env, kind, name) + section + query
 	var raw json.RawMessage

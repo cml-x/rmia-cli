@@ -74,3 +74,52 @@ func TestAppReadsAnApplicationOfTheEnvironmentByItsName(t *testing.T) {
 		t.Fatalf("calls = %+v", api.calls)
 	}
 }
+
+func TestAppReadsAnObjectByTheNameOfItsKind(t *testing.T) {
+	const integrations, groups = "GET /platform/v1/integrations/envs/nabc/states", "GET /platform/v1/capsules/envs/nabc/states"
+	for part, c := range map[string]struct{ application, refused string }{
+		"integration/orders":   {"a1", ""},
+		"integration/a1":       {"a1", ""},
+		"integration/billing":  {"g1", ""},
+		"integration-group/g1": {"g1", ""},
+		"integration/nope":     {"", `no integration "nope"`},
+		"integrations/orders":  {"", "the kinds being service"},
+	} {
+		t.Run(part, func(t *testing.T) {
+			api := &fakeAPI{answers: map[string]string{
+				integrations: `{"applications":[{"name":"a1","components":[{"name":"orders","type":"integration"}]}]}`,
+				groups:       `{"applications":[{"name":"g1","components":[{"name":"billing","type":"integration"}]}]}`,
+			}}
+			_, err := runWith(t, depsWith(inBusinessUnit(&config.Named{ID: "nabc"}), api), "app", "revisions", part)
+			if c.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refused) {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err != nil || !strings.HasPrefix(api.last("GET").path, "/cloud/v1/environments/nabc/apps/app/"+c.application+"/revisions") {
+				t.Fatalf("%v, calls = %+v", err, api.calls)
+			}
+		})
+	}
+}
+
+func TestTheKindsOfThePartsAreThoseOfTheMCPTools(t *testing.T) {
+	kinds := objectKinds()
+	for _, m := range mcpKinds {
+		if _, ok := kinds[m.Value]; !ok {
+			t.Errorf("rmia app does not read %s", m.Value)
+		}
+	}
+}
+
+func TestServiceRecycleNeedsAConfirmation(t *testing.T) {
+	api := &fakeAPI{}
+	d := depsWith(inBusinessUnit(&config.Named{ID: "nabc"}), api)
+	if _, err := runWith(t, d, "service", "recycle", "logging"); err == nil || !strings.Contains(err.Error(), "Confirm with --yes") || api.last("POST").path != "" {
+		t.Fatalf("%v, calls = %+v", err, api.calls)
+	}
+	if _, err := runWith(t, d, "service", "recycle", "logging", "--yes"); err != nil || api.last("POST").path != "/cloud/v1/environments/nabc/services/logging/recycle" {
+		t.Fatalf("%v, calls = %+v", err, api.calls)
+	}
+}

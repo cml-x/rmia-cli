@@ -424,20 +424,25 @@ Again:    safe.`,
 
 func newLinkDeleteCommand(d Deps) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
 		Short: "Delete a private link",
 		Long: `Deletes a link as the console does: taken down, then removed with its application. A link
 still deployed with other links is taken out of their application, and the rest is deployed
 again. The remote side stays installed on its host.
+--yes stands for the confirmation.
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   removes the link and what it deployed.
 Prints:   that the link is deleted.
 Again:    a link already deleted is not found.`,
-		Example: `  rmia link delete erp`,
+		Example: `  rmia link delete erp --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the private link " + args[0])
+			}
 			t, err := s.inEnv(cmd.Context(), d)
 			if err != nil {
 				return err
@@ -450,5 +455,7 @@ Again:    a link already deleted is not found.`,
 		},
 	}
 	s.bindEnv(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	requireFlags(cmd, "yes")
 	return cmd
 }

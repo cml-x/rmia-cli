@@ -309,19 +309,24 @@ Again:    safe.`,
 
 func newPolicyDeleteCommand(d Deps) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
 		Short: "Delete a network policy",
 		Long: `Deletes a policy as the console does: taken down, then removed with its application; one still
 deployed with other parts is taken out of their application, and the rest is deployed again.
+--yes stands for the confirmation.
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env.
 Writes:   removes the policy and what it deployed.
 Prints:   that the policy is deleted.
 Again:    a policy already deleted is not found.`,
-		Example: `  rmia policy delete web`,
+		Example: `  rmia policy delete web --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the network policy " + args[0])
+			}
 			t, err := s.inEnv(cmd.Context(), d)
 			if err != nil {
 				return err
@@ -334,5 +339,7 @@ Again:    a policy already deleted is not found.`,
 		},
 	}
 	s.bindEnv(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	requireFlags(cmd, "yes")
 	return cmd
 }

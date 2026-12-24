@@ -331,17 +331,20 @@ Again:    safe; deploys again what is written.`,
 
 func newServiceRecycleCommand(d Deps) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "recycle <service>",
 		Short: "Take down what a service deployed, keeping its settings",
 		Long: `Takes down what the application of a service deployed in the environment, as Recycle in the
-console. Its settings stay: applying it again brings it back.
+console. Its settings stay: applying it again brings it back. Without --yes, nothing is taken
+down.
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env; the service activated.
 Writes:   undeploys the service.
 Prints:   that it is being taken down.
-Again:    safe.`,
-		Example: `  rmia service recycle event-streams`,
+Again:    safe.
+Next:     rmia service apply <service> to bring it back.`,
+		Example: `  rmia service recycle event-streams --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key, err := serviceArg(args)
@@ -352,6 +355,9 @@ Again:    safe.`,
 			if err != nil {
 				return err
 			}
+			if !yes {
+				return fmt.Errorf("nothing is taken down: what %s deployed in %s would stop, and its settings would stay. Confirm with --yes", key, t.env)
+			}
 			if err := t.call(cmd.Context(), http.MethodPost, t.path("/cloud/v1/environments/%s/services/%s/recycle", t.env, key), nil, nil); err != nil {
 				return err
 			}
@@ -360,25 +366,31 @@ Again:    safe.`,
 		},
 	}
 	s.bindEnv(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm that what the service deployed is taken down")
 	return cmd
 }
 
 func newServiceDeleteCommand(d Deps) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "delete <service>",
 		Short: "Delete a service of the environment",
 		Long: `Deletes a service as the console does: it is taken down, then removed with its application
 (the platform waits up to a minute for it to be undeployed). A service still in the
 application named after the environment is taken out of it, and the rest is deployed again.
+--yes stands for the confirmation.
 
 Needs:    rmia login; rmia set-bu; rmia set-env or --env; the service activated.
 Writes:   removes the service and what it deployed.
 Prints:   that the service is deleted.
 Again:    a service already deleted is not activated: the platform answers so.`,
-		Example: `  rmia service delete logging`,
+		Example: `  rmia service delete logging --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the service " + args[0])
+			}
 			key, err := serviceArg(args)
 			if err != nil {
 				return err
@@ -395,5 +407,7 @@ Again:    a service already deleted is not activated: the platform answers so.`,
 		},
 	}
 	s.bindEnv(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	requireFlags(cmd, "yes")
 	return cmd
 }

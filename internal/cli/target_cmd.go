@@ -177,7 +177,7 @@ func newTargetCommand(d Deps) *cobra.Command {
 targets. These commands do what the Targets page of the console does.`,
 		Example: `  rmia target list
   rmia target create --cluster paris-1 --alias paris-prod
-  rmia target delete paris-prod`,
+  rmia target delete paris-prod --yes`,
 	}
 	cmd.AddCommand(newTargetListCommand(d), newTargetCreateCommand(d), newTargetDeleteCommand(d))
 	return cmd
@@ -317,19 +317,24 @@ Next:     rmia env create --alias <alias> --target <name>.`,
 
 func newTargetDeleteCommand(d Deps) *cobra.Command {
 	var s scope
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "delete <target>",
 		Short: "Delete a target no environment uses",
 		Long: `Deletes a target, by its name or its alias. As in the console, a target still used by an
 environment cannot be deleted: delete the environment first (rmia env delete).
+--yes stands for the confirmation.
 
 Needs:    rmia login; rmia set-bu or --business-unit.
 Writes:   removes the target from the platform.
 Prints:   that the target is deleted, or why the platform refused.
 Again:    a target already deleted is not found.`,
-		Example: `  rmia target delete paris-dev`,
+		Example: `  rmia target delete paris-dev --yes`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes {
+				return notConfirmed("the target " + args[0])
+			}
 			t, err := s.inUnit(d)
 			if err != nil {
 				return err
@@ -346,5 +351,7 @@ Again:    a target already deleted is not found.`,
 		},
 	}
 	s.bindBusinessUnit(cmd)
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	requireFlags(cmd, "yes")
 	return cmd
 }
