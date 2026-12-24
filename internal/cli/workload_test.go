@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -291,8 +292,8 @@ func TestRecycleSaysWhatDependsOnItFirst(t *testing.T) {
 	}{
 		"something depends on it": {one, nil, "orders-api (api-instance)"},
 		"confirmed":               {one, []string{"--yes"}, ""},
-		"nothing depends on it":   {`{"total":0,"dependents":[]}`, nil, ""},
-		"an older platform":       {"!404 Route not found", nil, ""},
+		"nothing depends on it":   {`{"total":0,"dependents":[]}`, nil, "Confirm with --yes"},
+		"an older platform":       {"!404 Route not found", nil, "Confirm with --yes"},
 		"it could not be read":    {"!503 the environment does not answer", nil, "--yes undeploys it without the check"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -310,6 +311,65 @@ func TestRecycleSaysWhatDependsOnItFirst(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), c.refused) || stopped {
 				t.Fatalf("err = %v, stopped = %v", err, stopped)
+			}
+		})
+	}
+}
+
+const crashing = `{"kind":"integration","name":"orders","state":{"label":"Running","signal":"green","detail":"Everything is deployed and ready."},` +
+	`"instances":[{"name":"orders-1","label":"Running","signal":"green"},{"name":"orders-2","label":"CrashLoopBackOff, restarted 5 times","signal":"red","restarts":5}],"page":"/runtime/orders"}`
+
+const ordersView = "GET https://eu.platform.rmia.io/runtime/api/view?kind=integration&name=orders&env=nabc"
+
+func TestStatusIsNotGreenWhileAnInstanceKeepsStopping(t *testing.T) {
+	for name, c := range map[string]struct{ view, signal, label string }{
+		"it keeps stopping":   {crashing, "red", "CrashLoopBackOff, restarted 5 times"},
+		"it restarted lately": {strings.ReplaceAll(crashing, `"red"`, `"orange"`), "orange", "CrashLoopBackOff, restarted 5 times"},
+		"it is well":          {strings.ReplaceAll(crashing, `"red"`, `"green"`), "green", "Running"},
+		"it is deploying":     {strings.Replace(crashing, `"green"`, `"blue"`, 1), "blue", "Running"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeAPI{answers: map[string]string{ordersView: c.view}}
+			text, err := runWith(t, depsWith(inProd(), api), "integration", "status", "orders", "-o", "json")
+			var v view
+			if err != nil || json.Unmarshal([]byte(text), &v) != nil {
+				t.Fatalf("%v, %s", err, text)
+			}
+			if v.State.Signal != c.signal || v.State.Label != c.label || v.Page != "/runtime/orders" || len(v.Instances) != 2 {
+				t.Fatalf("%s", text)
+			}
+		})
+	}
+}
+
+func TestApplySaysThatTheInstanceKeepsStopping(t *testing.T) {
+	pollInterval = 0
+	for name, c := range map[string]struct {
+		view, says string
+		reads      int
+	}{
+		"it keeps stopping":           {crashing, "CrashLoopBackOff", 1},
+		"it runs":                     {strings.ReplaceAll(crashing, `"red"`, `"green"`), "Running", 1 + steadyReads},
+		"its instances are not known": {"!502 The platform could not be read", "Running", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &fakeAPI{answers: map[string]string{
+				"GET /platform/v1/integrations/envs/nabc/states":         integrationStates,
+				"GET /platform/v1/integrations/a1/envs/nabc/state":       `{"name":"a1","label":"Running","signal":"green"}`,
+				strings.Replace(ordersView, "name=orders", "name=a1", 1): c.view,
+			}}
+			text, err := runWith(t, depsWith(inProd(), api), "integration", "apply", "orders", "--wait", "1m")
+			if err != nil || !strings.Contains(text, "a1   "+c.says) || strings.Contains(text, "integration status a1") != (c.says != "Running") {
+				t.Fatalf("%v, %s", err, text)
+			}
+			reads := 0
+			for _, call := range api.calls {
+				if strings.Contains(call.path, "/api/view") {
+					reads++
+				}
+			}
+			if reads != c.reads {
+				t.Fatalf("%d reads of the instances, want %d", reads, c.reads)
 			}
 		})
 	}

@@ -117,8 +117,9 @@ These commands take down or remove something. State what will be lost, then wait
 agreement, even when the request seems to imply it:
 
 - `delete`, in every group; a deleted project loses its code, its history and its releases;
-- `recycle`, which takes down what a part deployed and keeps its settings; refused with the list of
-  what depends on it, show that list before adding `--yes`;
+- `recycle`, which takes down what a part deployed and keeps its settings; run `rmia integration`, `group`,
+  `api` or `stream` `recycle` without `--yes` first: nothing stops, and it
+  lists what depends on the object. `service`, `link` and `policy` stop at once;
 - `rollback`, which replaces what runs with an earlier revision;
 - `rmia capacity disable`, which removes a capacity with its settings;
 - `rmia cluster disable <addon>`;

@@ -64,6 +64,8 @@ type checker struct {
 	known      Known
 	kamelets   map[string]bool
 	properties string
+	// defined are the properties the project gives a value to, and the parameters of its templates.
+	defined map[string]bool
 	// logs tells a log: endpoint. The log step, more usual, needs no dependency.
 	logs bool
 }
@@ -74,7 +76,7 @@ func (c *checker) add(severity, file string, line int, format string, args ...an
 
 // Project checks the project in root.
 func Project(root string, known Known) (Report, error) {
-	c := &checker{root: root, known: known, files: map[string]bool{}, folders: map[string]bool{}, kamelets: map[string]bool{}}
+	c := &checker{root: root, known: known, files: map[string]bool{}, folders: map[string]bool{}, kamelets: map[string]bool{}, defined: map[string]bool{}}
 	var names []string
 	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -125,6 +127,9 @@ func Project(root string, known Known) (Report, error) {
 				c.kamelets[base] = true
 			}
 			for _, node := range nodes {
+				if strings.HasPrefix(path.Base(name), "application") {
+					c.define(node, "")
+				}
 				if isRoutes(node) {
 					routes = append(routes, source{name, node})
 				}
@@ -142,6 +147,11 @@ func Project(root string, known Known) (Report, error) {
 			}
 		case ".java":
 			c.OtherSources = c.OtherSources || bytes.Contains(data, []byte("RouteBuilder"))
+		}
+		if path.Ext(name) == ".properties" {
+			for _, m := range propertyLine.FindAllStringSubmatch(string(data), -1) {
+				c.defined[profile.ReplaceAllString(m[1], "")] = true
+			}
 		}
 		if name == properties {
 			c.properties = string(data)
@@ -282,8 +292,14 @@ func textOf(node *yaml.Node) string {
 // templates notes the route templates, which a kamelet: endpoint can name too.
 func (c *checker) templates(node *yaml.Node) {
 	for _, item := range node.Content {
-		if id := textOf(child(child(item, "routeTemplate", "route-template"), "id")); id != "" {
+		template := child(item, "routeTemplate", "route-template")
+		if id := textOf(child(template, "id")); id != "" {
 			c.kamelets[id] = true
+		}
+		if parameters := child(template, "parameters"); parameters != nil {
+			for _, p := range parameters.Content {
+				c.defined[textOf(child(p, "name"))] = true
+			}
 		}
 	}
 }
@@ -299,6 +315,7 @@ func (c *checker) walk(file string, node *yaml.Node, key string, inParameters bo
 		}
 	case yaml.ScalarNode:
 		c.classpath(file, node.Line, node.Value)
+		c.placeholders(file, node.Line, node.Value)
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(node.Content); i += 2 {
 			name, value := node.Content[i].Value, node.Content[i+1]
@@ -319,6 +336,41 @@ func (c *checker) walk(file string, node *yaml.Node, key string, inParameters bo
 			}
 			c.walk(file, value, name, inParameters || name == "parameters")
 		}
+	}
+}
+
+var (
+	propertyLine = regexp.MustCompile(`(?m)^[ \t]*([^#!\s=:][^\s=:]*)[ \t]*[=:]`)
+	profile      = regexp.MustCompile(`^%[^.]+\.`)
+	// A name with a colon has a default value, or is read elsewhere, as {{env:NAME}}; one that
+	// starts with ? is optional.
+	placeholder = regexp.MustCompile(`\{\{!?([^{}:?!\s]+)\}\}`)
+)
+
+// define notes the properties of a YAML file of settings, by their whole name.
+func (c *checker) define(node *yaml.Node, prefix string) {
+	if node.Kind != yaml.MappingNode {
+		c.defined[strings.TrimSuffix(prefix, ".")] = true
+		return
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		name := node.Content[i].Value
+		if prefix == "" && strings.HasPrefix(name, "%") {
+			c.define(node.Content[i+1], "")
+			continue
+		}
+		c.define(node.Content[i+1], prefix+name+".")
+	}
+}
+
+// placeholders is a warning only: the environment can give a property the project does not have.
+func (c *checker) placeholders(file string, line int, text string) {
+	for _, m := range placeholder.FindAllStringSubmatch(text, -1) {
+		name := m[1]
+		if c.defined[name] || strings.HasPrefix(name, "quarkus.") || strings.HasPrefix(name, "camel.") {
+			continue
+		}
+		c.add(Warning, file, line, "The property %s has no value in the project: the routes do not start unless the environment gives it one", name)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -215,9 +214,8 @@ func (a *healthAnswer) conclude(k workloadKind, name string) {
 }
 
 func causeOf(e errorGroup) string {
-	stack, _, _ := strings.Cut(e.Stack, "\n")
-	if stack != "" {
-		return cut(e.Message+": "+stack, 500)
+	if root := rootCause(e.Stack); root != "" {
+		return cut(e.Message+": "+root, 500)
 	}
 	return cut(e.Message, 500)
 }

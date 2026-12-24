@@ -544,3 +544,29 @@ func TestCamelRoutesFollowTheStateOfTheIntegration(t *testing.T) {
 		t.Errorf("a period that is over says nothing of today: %+v", past)
 	}
 }
+
+func TestALongStackKeepsItsDeepestCause(t *testing.T) {
+	calls := strings.Repeat("\n\tat io.quarkus.runtime.Application.start(Application.java:112)", 60)
+	stack := "java.lang.RuntimeException: Failed to start quarkus" + calls +
+		"\nCaused by: org.apache.camel.FailedToCreateRouteException: Failed to create route: orders-in" + calls +
+		"\nCaused by: java.lang.IllegalArgumentException: Property with key [erp.url] not found" + calls
+	short := shortStack(stack)
+	if len([]rune(short)) > longestLine+10 || strings.Count(short, "\n"+causedBy) != 2 || !strings.HasPrefix(short, "java.lang.RuntimeException: Failed to start quarkus\n") || !namesRoute(short, "orders-in") {
+		t.Fatalf("%s", short)
+	}
+	const cause = "org.apache.camel.FailedToCreateRouteException: Failed to create route: orders-in: java.lang.IllegalArgumentException: Property with key [erp.url] not found"
+	if rootCause(short) != cause {
+		t.Fatalf("cause = %q", rootCause(short))
+	}
+	if got := causeOf(errorGroup{Message: "Failed to start application", Stack: short}); got != "Failed to start application: "+cause {
+		t.Fatalf("cause = %q", got)
+	}
+	repeated := "A: a\nCaused by: B: b because: key [erp.url] not found\nCaused by: C: key [erp.url] not found\n\tat C"
+	if got := rootCause(repeated); got != "C: key [erp.url] not found" {
+		t.Fatalf("the same words are not given twice: %q", got)
+	}
+	other := logLine{Message: "Failed to start application", Stack: strings.ReplaceAll(short, "Property with key", "No bean")}
+	if likeness(other) == likeness(logLine{Message: other.Message, Stack: short}) {
+		t.Fatal("two causes under the same wrapper are two errors")
+	}
+}

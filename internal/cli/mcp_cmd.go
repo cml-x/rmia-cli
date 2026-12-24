@@ -315,9 +315,9 @@ Again:    safe; every apply deploys a new revision, even with nothing changed. R
 Next:     resource_status.`, mcpName),
 		mcpFamily("resource_recycle", "recycle", mcpserver.Destructive, mcpKinds,
 			"Undeploy an integration, an API object or a messaging object, keeping its settings",
-			`Undeploys the object from the environment, as the Undeploy entry of the console: what it runs is stopped and removed, its settings stay. Ask the user first.
+			`Undeploys the object from the environment, as the Undeploy entry of the console: what it runs is stopped and removed, its settings stay.
 
-When other deployed objects depend on it, nothing is undeployed and their list is given: show it to the user, and give yes only once they agree.
+Call it without yes first: nothing is undeployed, and the deployed objects that depend on it are listed. Show it to the user, and give yes only once they agree.
 
 Again:    safe.
 Next:     resource_apply to deploy it again, or resource_delete.`, mcpName),

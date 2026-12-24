@@ -172,7 +172,7 @@ func lineOf(hit map[string]any) logLine {
 	line := logLine{
 		Time: atMillis(micros / 1000), micros: micros, Level: strings.ToUpper(field(hit, "level")), Logger: field(hit, "logger"),
 		Instance: field(hit, "k8s_pod_name"), TraceID: field(hit, "trace_id"),
-		Stack: cut(masked(strings.TrimLeft(field(hit, "exception"), ": ")), longestLine),
+		Stack: shortStack(masked(strings.TrimLeft(field(hit, "exception"), ": "))),
 	}
 	message := field(hit, "message")
 	for _, other := range []string{"msg", "log", "body"} {
@@ -192,6 +192,47 @@ func lineOf(hit map[string]any) logLine {
 	}
 	line.Message = cut(masked(strings.TrimRight(message, "\r\n ")), longestLine)
 	return line
+}
+
+const causedBy = "Caused by: "
+
+// rootCause gives the deepest cause of a stack, which says what went wrong, after the one it
+// caused, which often names the route or the bean. Those above only wrap them.
+func rootCause(stack string) string {
+	var causes []string
+	for _, line := range strings.Split(stack, "\n") {
+		if cause, ok := strings.CutPrefix(line, causedBy); ok {
+			causes = append(causes, strings.TrimSpace(cause))
+		}
+	}
+	if len(causes) == 0 {
+		line, _, _ := strings.Cut(stack, "\n")
+		return strings.TrimSpace(line)
+	}
+	root := causes[len(causes)-1]
+	if len(causes) == 1 {
+		return root
+	}
+	above := causes[len(causes)-2]
+	if _, message, _ := strings.Cut(root, ": "); strings.Contains(above, message) {
+		return root
+	}
+	return cut(above, 200) + ": " + root
+}
+
+// shortStack keeps of a long stack the line of each exception, then the deepest cause with its calls.
+func shortStack(stack string) string {
+	at := strings.LastIndex(stack, "\n"+causedBy)
+	if at < 0 || len([]rune(stack)) <= longestLine {
+		return cut(stack, longestLine)
+	}
+	var above []string
+	for i, line := range strings.Split(stack[:at], "\n") {
+		if i == 0 || strings.HasPrefix(line, causedBy) {
+			above = append(above, cut(line, longestLine/5))
+		}
+	}
+	return cut(strings.Join(above, "\n"), longestLine/2) + "\n" + cut(stack[at+1:], longestLine/2)
 }
 
 // cursorOf points at the lines before last: those before its time, and those of the same time
@@ -481,8 +522,7 @@ var variable = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 // likeness is what two errors share when only their numbers and identifiers differ.
 func likeness(line logLine) string {
 	first, _, _ := strings.Cut(line.Message, "\n")
-	stack, _, _ := strings.Cut(line.Stack, "\n")
-	return line.Logger + "\n" + variable.ReplaceAllString(first+"\n"+stack, "#")
+	return line.Logger + "\n" + variable.ReplaceAllString(first+"\n"+rootCause(line.Stack), "#")
 }
 
 func (o observed) readErrors(ctx context.Context, from, to time.Time, limit int) (errorsAnswer, error) {
@@ -557,7 +597,7 @@ func newErrorsCommand(d Deps, k workloadKind) *cobra.Command {
 				for _, g := range answer.Groups {
 					fmt.Fprintf(w, "%d × %s\n    from %s to %s\n", g.Count, shortLine(g.Message, 200), g.First, g.Last)
 					if g.Stack != "" {
-						fmt.Fprintf(w, "    %s\n", shortLine(g.Stack, 200))
+						fmt.Fprintf(w, "    %s\n", shortLine(rootCause(g.Stack), 200))
 					}
 				}
 				if answer.Note != "" {

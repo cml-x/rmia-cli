@@ -55,7 +55,7 @@ rmia log flow list | create --destination | delete <name>
 rmia capacity list | show | enable | disable   <kind>/<name> [<capacity>]
 rmia app show | components | resources | resource | instances | instance | endpoints
          | revisions | workflow | deployments | deployment   <kind>/<name> [...]
-rmia integration|group list | status <name> | create <name> | set | apply [--last-build] | rollback <name> <revision> | recycle [--yes] | delete --yes
+rmia integration|group list | status <name> | create <name> | set | apply [--last-build] | rollback <name> <revision> | recycle --yes | delete --yes
 rmia integration create <name> --routes <file>... | --project <p> --ref <tag|branch> [--apply] [--wait]
 rmia integration source <name>; rmia integration|api gateway|api auth-gateway|stream cluster scale <name>
 rmia build queue | logs <integration> [--step] [--contains] [--tail]

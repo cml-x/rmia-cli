@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -393,8 +394,42 @@ func (k workloadKind) readView(ctx context.Context, d Deps, t target, name strin
 		return nil, view{}, err
 	}
 	var v view
-	err = json.Unmarshal(raw, &v)
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return raw, v, err
+	}
+	raw, err = v.countInstances(raw)
 	return raw, v, err
+}
+
+// countInstances corrects a green state when an instance is not well: the platform stops looking
+// at the instances once they are deployed, and does not see one that keeps stopping.
+func (v *view) countInstances(raw json.RawMessage) (json.RawMessage, error) {
+	if v.State.Signal != "green" {
+		return raw, nil
+	}
+	worst := -1
+	for i, instance := range v.Instances {
+		if instance.Signal == "red" || instance.Signal == "orange" && (worst < 0 || v.Instances[worst].Signal != "red") {
+			worst = i
+		}
+	}
+	if worst < 0 {
+		return raw, nil
+	}
+	bad := v.Instances[worst]
+	v.State.Label, v.State.Signal = bad.Label, bad.Signal
+	v.State.Detail = fmt.Sprintf("It is deployed, and its instance %s is not well.", bad.Name)
+	var whole struct {
+		State json.RawMessage `json:"state"`
+	}
+	if err := json.Unmarshal(raw, &whole); err != nil {
+		return raw, err
+	}
+	state, err := json.Marshal(v.State)
+	if err != nil {
+		return raw, err
+	}
+	return bytes.Replace(raw, whole.State, state, 1), nil
 }
 
 func printView(w io.Writer, k workloadKind, v view, platformURL string, verbose bool) {
@@ -591,7 +626,7 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 				fmt.Fprintf(w, "Deploy it with: %s apply %s\n", k.path, at)
 				return nil
 			}
-			return apply.run(cmd, k, t, at)
+			return apply.run(cmd, d, k, t, at)
 		},
 	}
 	s.bindEnv(cmd)
@@ -636,7 +671,11 @@ func (a *workloadApply) bind(cmd *cobra.Command) {
 	a.wait.bind(cmd)
 }
 
-func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at located) error {
+// steadyReads is how many times an integration deployed is read again before it is said to run:
+// one that cannot start its routes stops some seconds after its container started.
+const steadyReads = 2
+
+func (a *workloadApply) run(cmd *cobra.Command, d Deps, k workloadKind, t target, at located) error {
 	statePath := t.path("/platform/v1/%s/%s/envs/%s/state", at.collection, at.app, t.env)
 	var former appState
 	if a.wait.timeout > 0 {
@@ -671,18 +710,41 @@ func (a *workloadApply) run(cmd *cobra.Command, k workloadKind, t target, at loc
 		fmt.Fprintf(w, "Starting the image of the build %s, without building\n", answer.Build)
 	}
 	var last appState
+	var v view
+	reads := 0
 	err := a.wait.until(cmd.Context(), func(ctx context.Context) (bool, error) {
-		last = appState{}
+		last, v = appState{}, view{}
 		if err := t.call(ctx, http.MethodGet, statePath, nil, &last); err != nil {
 			return false, err
 		}
-		return newDeployment(former.DeploymentStarted, last.DeploymentStarted) && last.Signal != "blue", nil
+		if !newDeployment(former.DeploymentStarted, last.DeploymentStarted) || last.Signal == "blue" {
+			reads = 0
+			return false, nil
+		}
+		if last.Signal != "green" {
+			return true, nil
+		}
+		// The state of the platform stands when the instances cannot be read.
+		_, v, _ = k.readView(ctx, d, t, at.String())
+		reads++
+		if v.State.Signal == "red" {
+			return true, nil
+		}
+		return len(v.Instances) == 0 || k.collection != "integrations" && k.collection != "capsules" || reads > steadyReads, nil
 	})
-	if err != nil {
+	if confirming := reads > 0 && last.Signal == "green" && cmd.Context().Err() == nil; err != nil && !confirming {
 		return err
 	}
 	if a.wait.timeout > 0 {
+		if last.Signal == "green" && (v.State.Signal == "red" || v.State.Signal == "orange") {
+			last.Label, last.Signal, last.Detail = v.State.Label, v.State.Signal, v.State.Detail
+		} else {
+			last.Detail = ""
+		}
 		fmt.Fprintf(w, "%s   %s\n", at, mark(w, last.Signal, last.Label))
+		if last.Detail != "" {
+			fmt.Fprintf(w, "  %s Look further with: %s status %s\n", last.Detail, k.path, at)
+		}
 		for _, problem := range last.Problems {
 			fmt.Fprintf(w, "  problem  %s: %s\n", problem.Title, problem.Message)
 		}
@@ -718,7 +780,7 @@ func newWorkloadApplyCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return apply.run(cmd, k, t, at)
+			return apply.run(cmd, d, k, t, at)
 		},
 	}
 	s.bindEnv(cmd)
@@ -737,7 +799,8 @@ func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 		Short: "Undeploy " + k.a() + " from the environment, keeping its settings",
 		Long: k.longOf("Undeploys "+k.a()+" from the environment, as the Undeploy entry of the console: what it runs\n"+
 			"is stopped and removed, its settings stay. When something deployed there depends on it, the topics\n"+
-			"of a cluster or the APIs of an integration, it is refused with their list unless --yes is given.",
+			"of a cluster or the APIs of an integration, their list is given first. Nothing is undeployed\n"+
+			"without --yes.",
 			k.needs(), "nothing deployed of it in the environment.", "a confirmation.", "safe.",
 			k.path+" apply <name> to deploy it again, or "+k.path+" delete <name> --yes."),
 		Example: "  " + k.path + " recycle <name>\n  " + k.path + " recycle <name> --yes",
@@ -758,6 +821,7 @@ func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 				if err := refuseWithDependents(cmd.Context(), t, at); err != nil {
 					return err
 				}
+				return fmt.Errorf("nothing is undeployed: what %s runs in %s would stop, and its settings would stay. Confirm with --yes", at, t.env)
 			}
 			if err := t.call(cmd.Context(), http.MethodPost, t.path("/platform/v1/%s/%s/envs/%s/recycle", at.collection, at.app, t.env), map[string]any{}, nil); err != nil {
 				return err
@@ -767,7 +831,7 @@ func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 		},
 	}
 	s.bindEnv(cmd)
-	cmd.Flags().BoolVar(&yes, "yes", false, "undeploy it even though other objects depend on it")
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm that what it runs is stopped, and what depends on it with it")
 	return cmd
 }
 

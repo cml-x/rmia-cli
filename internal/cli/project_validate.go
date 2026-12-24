@@ -42,6 +42,7 @@ keep it from being built or started, with the file and the line:
   - a file a route names and the project lacks;
   - pom.xml missing, or lacking what the routes and .camel.json need;
   - the routes the project does not load;
+  - a property a route reads and the project gives no value to;
   - a schema copied from the business unit and changed since, or with a newer version;
   - the operations of its OpenAPI contract that no route serves.
 
