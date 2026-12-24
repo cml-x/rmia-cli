@@ -21,22 +21,27 @@ import (
 // File is the pom.xml, at the top of the project.
 const File = "pom.xml"
 
-const manifest = ".camel.json"
+// Manifest is what a project declares of itself, at its top: its dependencies beside those of its
+// routes, among them the ones that send the metrics and the traces.
+const Manifest = ".camel.json"
 
 const quarkusGroup = "org.apache.camel.quarkus"
 
 // ErrOwnPom is the answer for a project that keeps its pom.xml by hand.
-var ErrOwnPom = errors.New(manifest + ` says "generatePom": false: the project keeps its pom.xml by hand`)
+var ErrOwnPom = errors.New(Manifest + ` says "generatePom": false: the project keeps its pom.xml by hand`)
 
 //go:embed template.xml
 var template string
 
+//go:embed camel.json
+var manifestTemplate string
+
 // Result is a pom.xml regenerated. Added and Unused are groupId:artifactId. Unused are the
 // components of Camel that neither a route nor .camel.json names, removed only when pruning: code,
 // an option or a stylesheet may still need them. Ignored are the declarations of .camel.json that
-// are left to write by hand.
+// are left to write by hand. Manifest is the .camel.json to add to a project that has none.
 type Result struct {
-	Content                []byte
+	Content, Manifest      []byte
 	Changed                bool
 	Added, Unused, Ignored []string
 }
@@ -54,11 +59,20 @@ func Regenerate(root, groupID, artifactID string, prune bool) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	wanted, ignored, err := c.wanted(root)
+	data, err := os.ReadFile(filepath.Join(root, Manifest))
+	var added []byte
+	if errors.Is(err, os.ErrNotExist) {
+		name, _ := json.Marshal(artifactID)
+		added = []byte(strings.Replace(strings.ReplaceAll(manifestTemplate, "\r\n", "\n"), `"{{name}}"`, string(name), 1))
+		data = added
+	} else if err != nil {
+		return Result{}, err
+	}
+	wanted, ignored, err := c.wanted(root, data)
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{Ignored: ignored}
+	res := Result{Ignored: ignored, Manifest: added}
 
 	before, err := os.ReadFile(filepath.Join(root, File))
 	if errors.Is(err, os.ErrNotExist) {
@@ -82,7 +96,7 @@ func Regenerate(root, groupID, artifactID string, prune bool) (Result, error) {
 }
 
 // wanted lists what the sources use and what .camel.json declares.
-func (c *catalog) wanted(root string) ([]dependency, []string, error) {
+func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, error) {
 	byID := map[string]dependency{}
 	add := func(id, version string) {
 		group, name, _ := strings.Cut(id, ":")
@@ -91,7 +105,7 @@ func (c *catalog) wanted(root string) ([]dependency, []string, error) {
 		}
 	}
 
-	declared, err := readManifest(root)
+	declared, err := readManifest(manifest)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -143,20 +157,13 @@ func (c *catalog) wanted(root string) ([]dependency, []string, error) {
 	return out, ignored, nil
 }
 
-func readManifest(root string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(root, manifest))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
+func readManifest(data []byte) ([]string, error) {
 	var m struct {
 		GeneratePom  any   `json:"generatePom"`
 		Dependencies []any `json:"dependencies"`
 	}
 	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, fmt.Errorf("%s cannot be read: %w", manifest, err)
+		return nil, fmt.Errorf("%s cannot be read: %w", Manifest, err)
 	}
 	if m.GeneratePom == false {
 		return nil, ErrOwnPom

@@ -51,7 +51,8 @@ src/main/resources, the code under src/main/java and the dependencies of .camel.
 dependencies missing from pom.xml, and makes the file when there is none. The rest of the file
 stays as written. Components of Camel that none of them names are listed and kept, since code or
 an option may need them; --prune-pom removes them. Refused when .camel.json says
-"generatePom": false.
+"generatePom": false. A project without .camel.json gets one, which declares what sends its
+metrics, its traces and its logs in JSON.
 
 Needs:    rmia login; rmia set-bu or --business-unit; the project, from rmia project create or fetch.
 Writes:   one commit on the branch of the project; on disk, pom.xml with --regenerate-pom only.
@@ -114,13 +115,27 @@ Again:    safe; with nothing changed, nothing is sent. Refused when the project 
 				if ig.Excludes(pom.File, false) {
 					return fmt.Errorf("%s is left out by %s: it would not be sent", pom.File, project.IgnoreFile)
 				}
-				content, err := refreshPom(root, t.businessUnit, proj, prunePom, dryRun, w)
+				if _, err := os.Stat(filepath.Join(root, pom.Manifest)); errors.Is(err, os.ErrNotExist) && !repo.Empty {
+					_, found, err := remoteFile(ctx, t, proj, branch, pom.Manifest)
+					if err != nil {
+						return err
+					}
+					if found {
+						return fmt.Errorf("the project has a %s the folder lacks, with its dependencies: get it with rmia project fetch %s", pom.Manifest, proj)
+					}
+				}
+				res, err := refreshPom(root, t.businessUnit, proj, prunePom, dryRun, w)
 				if err != nil {
 					return err
 				}
-				pending[pom.File] = content
+				pending[pom.File] = res.Content
+				if res.Manifest != nil && !ig.Excludes(pom.Manifest, false) {
+					pending[pom.Manifest] = res.Manifest
+				}
 				if len(files) > 0 {
-					files = append(files, pom.File)
+					for file := range pending {
+						files = append(files, file)
+					}
 				}
 			}
 			var changes []project.Change
@@ -165,18 +180,26 @@ Again:    safe; with nothing changed, nothing is sent. Refused when the project 
 	return cmd
 }
 
-func refreshPom(root, businessUnit, proj string, prune, dryRun bool, w io.Writer) ([]byte, error) {
+func refreshPom(root, businessUnit, proj string, prune, dryRun bool, w io.Writer) (pom.Result, error) {
 	res, err := pom.Regenerate(root, businessUnit, proj, prune)
 	if errors.Is(err, pom.ErrOwnPom) {
-		return nil, fmt.Errorf("%w: push without --regenerate-pom", err)
+		return res, fmt.Errorf("%w: push without --regenerate-pom", err)
 	}
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	if res.Changed && !dryRun {
 		if err := os.WriteFile(filepath.Join(root, pom.File), res.Content, 0o644); err != nil {
-			return nil, err
+			return res, err
 		}
+	}
+	if res.Manifest != nil {
+		if !dryRun {
+			if err := os.WriteFile(filepath.Join(root, pom.Manifest), res.Manifest, 0o644); err != nil {
+				return res, err
+			}
+		}
+		fmt.Fprintf(w, "The project had no %s: it gets one, for its metrics, its traces and its logs in JSON\n", pom.Manifest)
 	}
 	list := func(label string, ids []string) {
 		if len(ids) > 0 {
@@ -198,7 +221,7 @@ func refreshPom(root, businessUnit, proj string, prune, dryRun bool, w io.Writer
 		list("  named by no route, kept (--prune-pom removes them)", res.Unused)
 	}
 	list("  to write by hand, from .camel.json", res.Ignored)
-	return res.Content, nil
+	return res, nil
 }
 
 func printLeft(w io.Writer, left []string) {

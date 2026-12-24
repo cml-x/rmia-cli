@@ -96,6 +96,9 @@ func TestProjectWriteMakesTheEmptyProjectBuildable(t *testing.T) {
 	if files["pom.xml"]["operation"] != "create" || !strings.Contains(string(pom), "camel-quarkus-jsonata") {
 		t.Fatalf("pom.xml = %s", pom)
 	}
+	if files[".camel.json"]["operation"] != "create" || !strings.Contains(string(pom), "camel-quarkus-opentelemetry2") {
+		t.Fatalf("an integration built from this project sends no metrics: %s", pom)
+	}
 }
 
 func TestProjectWriteRefusesWhatItCannotDo(t *testing.T) {

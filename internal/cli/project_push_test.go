@@ -174,6 +174,8 @@ func TestProjectPushRegeneratesThePom(t *testing.T) {
 	}
 	answers := ordersOnThePlatform()
 	answers["GET /assets/v1/bu-1/repositories/orders/contents/pom.xml?ref=main"] = `{"data":{"name":"pom.xml","path":"pom.xml","sha":"p0m","type":"file"}}`
+	const manifest = "GET /assets/v1/bu-1/repositories/orders/contents/.camel.json?ref=main"
+	answers[manifest] = "!404 not found"
 	push := func(t *testing.T, more ...string) (string, *fakeAPI, error) {
 		api := &fakeAPI{answers: answers}
 		out, err := runWith(t, depsWith(inBusinessUnit(nil), api), append([]string{"project", "push", "orders", "-m", "Read CSV"}, more...)...)
@@ -200,7 +202,7 @@ func TestProjectPushRegeneratesThePom(t *testing.T) {
 		!strings.Contains(out, "camel-quarkus-csv") || !strings.Contains(out, "--prune-pom") {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if out, _, err = push(t, "--regenerate-pom", "--file", "pom.xml", "--dry-run"); err != nil || strings.Count(out, "update") != 1 {
+	if out, _, err = push(t, "--regenerate-pom", "--file", "pom.xml", "--dry-run"); err != nil || strings.Count(out, "update") != 1 || !strings.Contains(out, "create      .camel.json") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if _, api, err = push(t); err != nil || sent(api) != files["pom.xml"] {
@@ -212,6 +214,14 @@ func TestProjectPushRegeneratesThePom(t *testing.T) {
 	}
 	if _, _, err = push(t, "--regenerate-pom", "--prune-pom"); err != nil || strings.Contains(onDisk(), "camel-quarkus-ftp") {
 		t.Fatalf("%v\n%s", err, onDisk())
+	}
+
+	if err := os.Remove(filepath.Join("orders", ".camel.json")); err != nil {
+		t.Fatal(err)
+	}
+	answers[manifest] = `{"data":{"name":".camel.json","path":".camel.json","sha":"m4n","type":"file"}}`
+	if _, api, err = push(t, "--regenerate-pom"); err == nil || api.last("POST").path != "" {
+		t.Fatalf("the .camel.json of the project was replaced: %v", err)
 	}
 
 	if _, _, err = push(t, "--prune-pom"); err == nil {

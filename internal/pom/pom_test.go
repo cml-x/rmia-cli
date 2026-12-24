@@ -125,7 +125,7 @@ const ownPom = `<?xml version="1.0" encoding="UTF-8"?>
 func TestOnlyTheDependenciesOfAPomChange(t *testing.T) {
 	for _, newline := range []string{"\n", "\r\n"} {
 		before := strings.ReplaceAll(ownPom, "\n", newline)
-		root := project(t, map[string]string{File: before, "src/main/resources/routes/r.camel.yaml": csvRoute})
+		root := project(t, map[string]string{Manifest: "{}", File: before, "src/main/resources/routes/r.camel.yaml": csvRoute})
 		kept := regenerate(t, root, false)
 		if !slices.Equal(kept.Unused, quarkus("ftp")) || strings.Count(string(kept.Content), "camel-quarkus-ftp") != 2 {
 			t.Fatalf("without prune, ftp stays: %v", kept.Unused)
@@ -163,6 +163,7 @@ func TestOnlyTheDependenciesOfAPomChange(t *testing.T) {
 func TestAPomWithoutDependencies(t *testing.T) {
 	for _, body := range []string{"  <dependencies/>\n", "  <dependencies>\n  </dependencies>\n", ""} {
 		root := project(t, map[string]string{
+			Manifest:                      "{}",
 			File:                          "<project>\n" + body + "  <build>\n  </build>\n</project>\n",
 			"src/main/resources/r.groovy": "x",
 		})
@@ -196,5 +197,26 @@ func TestAProjectThatKeepsItsPom(t *testing.T) {
 	root := project(t, map[string]string{".camel.json": `{"generatePom": false}`, File: ownPom})
 	if _, err := Regenerate(root, "acme", "orders", true); !errors.Is(err, ErrOwnPom) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAProjectWithoutManifestGetsTheOneOfThePlatform(t *testing.T) {
+	root := project(t, map[string]string{"src/main/resources/r.yaml": csvRoute})
+	res := regenerate(t, root, false)
+	for _, want := range []string{"camel-quarkus-opentelemetry2", "camel-quarkus-micrometer", "quarkus-micrometer-opentelemetry", "quarkus-logging-json", "camel-quarkus-csv"} {
+		if !strings.Contains(string(res.Content), "<artifactId>"+want+"</artifactId>") {
+			t.Errorf("%s is missing", want)
+		}
+	}
+	if !strings.Contains(string(res.Manifest), `"name": "orders"`) || len(res.Ignored) > 0 {
+		t.Fatalf("manifest = %s, ignored = %v", res.Manifest, res.Ignored)
+	}
+	// Once written, it stays the one of the project.
+	root = project(t, map[string]string{Manifest: string(res.Manifest), File: string(res.Content), "src/main/resources/r.yaml": csvRoute})
+	if again := regenerate(t, root, true); again.Changed || again.Manifest != nil {
+		t.Fatalf("a second call changes the project: %+v", again.Added)
+	}
+	if own := regenerate(t, project(t, map[string]string{Manifest: `{"dependencies": []}`}), false); own.Manifest != nil || strings.Contains(string(own.Content), "opentelemetry") {
+		t.Fatal("the manifest of a project was not followed")
 	}
 }

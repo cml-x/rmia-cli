@@ -210,8 +210,9 @@ or --branch. The files of the project need not be on the machine.
 --move <old>=<new> renames one, --remove <path> deletes one; each can be repeated.
 
 --regenerate-pom also brings pom.xml up to date in the same commit, as the Web IDE does: the
-dependencies the routes need are added, and the file is made when there is none. An empty
-project needs it to be built. What no route names is kept.
+dependencies the routes and .camel.json need are added, and the file is made when there is none.
+An empty project needs it to be built. What no route names is kept. A project without
+.camel.json gets one, which declares what sends its metrics, its traces and its logs in JSON.
 
 Needs:    rmia login; rmia set-bu or --business-unit; the project, from rmia project create.
 Writes:   one commit on the branch of the project.
@@ -365,6 +366,9 @@ func addPomFrom(root, businessUnit, name string, changes edit) error {
 	}
 	if res.Changed {
 		changes[pom.File] = res.Content
+	}
+	if _, named := changes[pom.Manifest]; res.Manifest != nil && !named {
+		changes[pom.Manifest] = res.Manifest
 	}
 	return nil
 }

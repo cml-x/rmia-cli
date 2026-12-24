@@ -125,7 +125,10 @@ that hold a copy of a schema: the helps say so where it matters.
 `@orsetra/camel-pom-gen`, which the Web IDE uses, on the same catalog file
 (`camel-catalog-3.15.3.yaml`). A change of the inspection or of the catalog goes in both. Both edit
 the `pom.xml` in place and keep a component that no route names, since Java code, an endpoint
-option or a stylesheet may need it; `--prune-pom` removes it, in the CLI only.
+option or a stylesheet may need it; `--prune-pom` removes it, in the CLI only. A project without
+`.camel.json` gets the one of `internal/pom/camel.json`, with the dependencies of the template
+`blank`: the build of an integration takes the `pom.xml` as it is, and without them it sends neither
+metrics nor traces, whatever the properties the platform gives it.
 
 SSH uses a key only (`--ssh-key`, or the SSH agent), with `known_hosts` checked; a host that is
 not known is refused unless `--accept-new-host` is given. Every command can be run again and keeps
