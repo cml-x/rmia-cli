@@ -272,6 +272,12 @@ func newWorkloadCommand(d Deps, k workloadKind) *cobra.Command {
 	} else {
 		cmd.AddCommand(newWorkloadSetCommand(d, k), newWorkloadFieldsCommand(d, k), newWorkloadCapacityCommand(d, k))
 	}
+	if _, sized := k.scaling(); sized {
+		cmd.AddCommand(newWorkloadScaleCommand(d, k))
+	}
+	if k.view == "integration" {
+		cmd.AddCommand(newWorkloadSourceCommand(d, k))
+	}
 	return cmd
 }
 
@@ -1008,14 +1014,43 @@ func newWorkloadFieldsCommand(d Deps, k workloadKind) *cobra.Command {
 func newWorkloadCapacityCommand(d Deps, k workloadKind) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "capacity",
-		Short: "Set or reset a capacity of " + k.a() + " in the environment",
+		Short: "List, set or reset the capacities of " + k.a() + " in the environment",
 		Long: "A capacity adds a behaviour to " + k.a() + " (resources, replicas, headers…). As in the console, it is\n" +
 			"set for one environment and taken into account at the next apply. The capacities " + k.a() + "\n" +
-			"can have are listed by rmia capacity list " + k.part() + "/<name>, each with its settings by rmia\n" +
-			"capacity show.",
-		Example: "  " + k.path + " capacity set <name> <capacity> --file settings.json\n  " + k.path + " capacity reset <name> <capacity>",
+			"can have are listed by " + k.path + " capacity list.",
+		Example: "  " + k.path + " capacity list <name>\n  " + k.path + " capacity set <name> <capacity> --file settings.json\n  " + k.path + " capacity reset <name> <capacity>",
 	}
-	cmd.AddCommand(newWorkloadCapacitySetCommand(d, k), newWorkloadCapacityResetCommand(d, k))
+	cmd.AddCommand(newWorkloadCapacityListCommand(d, k), newWorkloadCapacitySetCommand(d, k), newWorkloadCapacityResetCommand(d, k))
+	return cmd
+}
+
+func newWorkloadCapacityListCommand(d Deps, k workloadKind) *cobra.Command {
+	var s scope
+	var out outputFlag
+	var only string
+	cmd := &cobra.Command{
+		Use:   "list <name>",
+		Short: "List the capacities " + k.a() + " can have, enabled or not, with their settings",
+		Long: k.longOf("Lists the capacities "+k.a()+" can have in the environment, whether each is enabled, and its\n"+
+			"settings. With --capacity, one of them only, with the fields its settings take.",
+			k.needs(), "nothing.", "one line per capacity; with --capacity, its settings and its fields.", "", k.path+" capacity set <name> <capacity>."),
+		Example: "  " + k.path + " capacity list <name>\n  " + k.path + " capacity list <name> --capacity <capacity>",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			t, err := s.inEnv(cmd.Context(), d)
+			if err != nil {
+				return err
+			}
+			path, err := capacitiesPath(cmd.Context(), t, k.part(), args[0])
+			if err != nil {
+				return err
+			}
+			return printCapacities(cmd, t, &out, path, args[0], only)
+		},
+	}
+	s.bindEnv(cmd)
+	cmd.Flags().StringVar(&only, "capacity", "", "show this capacity only, with the fields its settings take")
+	out.bind(cmd)
 	return cmd
 }
 

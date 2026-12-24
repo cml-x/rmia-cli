@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -227,41 +228,54 @@ Prints:   one line per capacity; with -o json, the capacities with the fields of
 			if err != nil {
 				return err
 			}
-			var answer struct {
-				Application string          `json:"application"`
-				Component   string          `json:"component"`
-				Capacities  []capacityEntry `json:"capacities"`
-			}
-			if err := t.call(cmd.Context(), http.MethodGet, path, nil, &answer); err != nil {
-				return err
-			}
-			w := cmd.OutOrStdout()
-			return out.print(w, answer, func() {
-				if len(answer.Capacities) == 0 {
-					fmt.Fprintf(w, "%s offers no capacity\n", args[0])
-					return
-				}
-				tw := table(w)
-				fmt.Fprintln(tw, "TRAIT\tLABEL\tSTATE\tSETTINGS")
-				for _, capacity := range answer.Capacities {
-					settings := "-"
-					if len(capacity.Settings) > 0 {
-						data, _ := json.Marshal(capacity.Settings)
-						settings = string(data)
-					}
-					signal := "gray"
-					if capacity.Enabled {
-						signal = "green"
-					}
-					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", capacity.Capacity, capacity.Label, mark(w, signal, enabledLabel(capacity.Enabled)), settings)
-				}
-				tw.Flush()
-			})
+			return printCapacities(cmd, t, &out, path, args[0], "")
 		},
 	}
 	s.bindEnv(cmd)
 	out.bind(cmd)
 	return cmd
+}
+
+// printCapacities lists the capacities read at path; only keeps one of them.
+func printCapacities(cmd *cobra.Command, t target, out *outputFlag, path, of, only string) error {
+	var answer struct {
+		Application string          `json:"application"`
+		Component   string          `json:"component"`
+		Capacities  []capacityEntry `json:"capacities"`
+	}
+	if only != "" {
+		path += "/" + url.PathEscape(only)
+		var capacity capacityEntry
+		if err := t.call(cmd.Context(), http.MethodGet, path, nil, &capacity); err != nil {
+			return err
+		}
+		return out.print(cmd.OutOrStdout(), capacity, func() { printCapacity(cmd, capacity) })
+	}
+	if err := t.call(cmd.Context(), http.MethodGet, path, nil, &answer); err != nil {
+		return err
+	}
+	w := cmd.OutOrStdout()
+	return out.print(w, answer, func() {
+		if len(answer.Capacities) == 0 {
+			fmt.Fprintf(w, "%s offers no capacity\n", of)
+			return
+		}
+		tw := table(w)
+		fmt.Fprintln(tw, "TRAIT\tLABEL\tSTATE\tSETTINGS")
+		for _, capacity := range answer.Capacities {
+			settings := "-"
+			if len(capacity.Settings) > 0 {
+				data, _ := json.Marshal(capacity.Settings)
+				settings = string(data)
+			}
+			signal := "gray"
+			if capacity.Enabled {
+				signal = "green"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", capacity.Capacity, capacity.Label, mark(w, signal, enabledLabel(capacity.Enabled)), settings)
+		}
+		tw.Flush()
+	})
 }
 
 func newCapacityShowCommand(d Deps) *cobra.Command {

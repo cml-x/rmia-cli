@@ -87,9 +87,10 @@ cluster) and holds services (rmia service), private links (rmia link) and networ
 		Example: `  rmia env list
   rmia env create --alias production --target paris-prod --type production
   rmia env status
+  rmia env events --warnings
   rmia env delete production`,
 	}
-	cmd.AddCommand(newEnvListCommand(d), newEnvCreateCommand(d), newEnvStatusCommand(d), newEnvDeleteCommand(d))
+	cmd.AddCommand(newEnvListCommand(d), newEnvCreateCommand(d), newEnvStatusCommand(d), newEnvEventsCommand(d), newEnvUsageCommand(d), newEnvDeleteCommand(d))
 	return cmd
 }
 

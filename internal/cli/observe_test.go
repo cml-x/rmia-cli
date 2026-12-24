@@ -341,6 +341,7 @@ var observeCalls = map[string]map[string]any{
 	"metrics_list":  {"kind": "integration"},
 	"metrics_query": {"kind": "integration", "name": "orders", "metric": "exchangesRate"},
 	"traces_search": {"kind": "integration", "name": "orders"},
+	"build_logs":    {"integration": "orders"},
 	"trace_show":    {"trace": strings.Repeat("ab", 16)},
 	"camel_routes":  {"name": "orders"},
 	"health_check":  {"kind": "integration", "name": "orders"},

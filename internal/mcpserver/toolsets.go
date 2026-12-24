@@ -187,7 +187,7 @@ func (s Selection) instructions(hosted bool) string {
 	}
 	if s.has(Operations) {
 		about = append(about, aboutOperations)
-		written = append(written, "resource_set", "resource_capacity_set")
+		written = append(written, "resource_set", "resource_scale", "resource_capacity_set")
 	}
 	if s.has(Infra) {
 		about = append(about, aboutInfra)

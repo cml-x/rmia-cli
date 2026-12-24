@@ -46,7 +46,7 @@ rmia set-bu [<bu>] | switch-bu; rmia bu list | create <name> [--use]
 rmia set-env [<environment>] | switch-env
 rmia cluster list
 rmia target list [--cluster] | create --cluster --alias | delete <target>
-rmia env list | create --alias --target [--type] | status | delete <environment>
+rmia env list | create --alias --target [--type] | status | events [--warnings] [--resource] | usage | delete <environment>
 rmia service list | status | activate | set | apply [--wait] | recycle | delete   <service>
 rmia link list | create | set | apply [--wait] | status | file | recycle | delete   <link>
 rmia policy list | create | rules <ingress|egress> | status | apply [--wait] | recycle | delete   <policy>
@@ -57,7 +57,9 @@ rmia app show | components | resources | resource | instances | instance | endpo
          | revisions | workflow | deployments | deployment   <kind>/<name> [...]
 rmia integration|group list | status <name> | create <name> | set | apply [--last-build] | rollback <name> <revision> | recycle [--yes] | delete --yes
 rmia integration create <name> --routes <file>... | --project <p> --ref <tag|branch> [--apply] [--wait]
-rmia integration capacity set|reset <name> <capacity>; rmia group bind|unbind <group> <component>
+rmia integration source <name>; rmia integration|api gateway|api auth-gateway|stream cluster scale <name>
+rmia build queue | logs <integration> [--step] [--contains] [--tail]
+rmia integration capacity list <name> [--capacity] | set | reset <name> <capacity>; rmia group bind|unbind <group> <component>
 rmia api gateway|upstream|instance|auth-gateway|group <same commands>
 rmia stream cluster|user|topic <same commands> [--cluster]
 rmia secret templates | template <t> | list | show | reveal | create <t> <name> --file|--stdin | set | delete --yes

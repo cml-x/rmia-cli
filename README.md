@@ -56,11 +56,12 @@ rmia cluster enable otel --cluster paris-1
 | `rmia cluster create` | Registers the cluster for the business unit of `set-bu`, or of `--business-unit`, or for the whole organization with `--org`. The kubeconfig is given with `--kubeconfig`, such as the one `rmia remote cluster init` wrote; nothing reaches the servers |
 | `rmia cluster delete` | Removes a cluster from the platform, with `--yes`; nothing is removed on the servers. Delete its targets first |
 | `rmia set-env [<environment>]`, `rmia switch-env` | Records the environment the next commands act in; without one, a list to choose from. `--env` changes it for one command |
-| `rmia cluster`, `rmia target`, `rmia env` | List the clusters, create and delete targets and environments, read the state of an environment |
+| `rmia cluster`, `rmia target`, `rmia env` | List the clusters, create and delete targets and environments, read the state of an environment. `env events` lists what happened lately to what runs there, `env usage` the CPU and the memory reserved and used |
+| `rmia build` | `queue` lists the builds of the integrations waiting and running, with why they wait; `logs` reads what the last build of an integration wrote |
 | `rmia service`, `rmia link`, `rmia policy`, `rmia log` | Activate, apply, follow, recycle and delete the parts of an environment, as its pages in the console |
 | `rmia capacity` | List, enable and disable the capacities of a part, with the fields of their forms |
 | `rmia app` | Read the KubeVela application behind a part: state, components, resources, pods, endpoints, revisions, workflow, deployments |
-| `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply`. `apply --last-build` starts the last image built again without building, and `rollback <name> <revision>` puts back an earlier revision. `status` shows the page of the console, its details in words and tables; `--verbose` adds the conditions one by one and what a diagnosis needs |
+| `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply`. `apply --last-build` starts the last image built again without building, and `rollback <name> <revision>` puts back an earlier revision. `source` shows the routes deployed, and `scale` changes the number of instances, the CPU and the memory (also for `api gateway`, `api auth-gateway` and `stream cluster`). `status` shows the page of the console, its details in words and tables; `--verbose` adds the conditions one by one and what a diagnosis needs |
 | `rmia integration\|api gateway\|stream cluster` `health\|logs\|errors\|metric` | What RMIA Observe keeps of one object of the environment: `health` sums up its state, its errors and the likely cause; `logs` reads its lines, also those of an instance that is gone (`--previous`) or around a time (`--around`); `errors` groups them; `metric list` and `metric show` read its metrics. The last 24 hours unless `--since` says otherwise, 7 days at most. Passwords, tokens and keys are masked |
 | `rmia integration routes`, `rmia integration\|api gateway traces`, `rmia trace show` | The Camel routes of a running integration with their messages, failures and mean time; the traces of the calls handled, and the steps of one |
 | `rmia api gateway\|upstream\|instance\|auth-gateway\|group` | The same commands for the objects of API Manager, with the policies the console adds on creation |
@@ -119,7 +120,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 107 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 114 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json

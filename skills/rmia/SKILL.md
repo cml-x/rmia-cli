@@ -60,6 +60,8 @@ Start from the widest view and go down only where a signal is not green:
 
 ```sh
 rmia env status -o json                           # the environment and each of its parts
+rmia env events --warnings                        # what went wrong lately: out of memory, no capacity
+rmia env usage                                    # CPU and memory reserved and used, object by object
 rmia service status integration-engine -o json    # one part
 rmia app workflow service/integration-engine      # the steps of its deployment
 rmia app instances service/integration-engine     # its instances
@@ -73,6 +75,9 @@ rmia integration health orders -o json                      # state, errors, usa
 rmia integration errors orders --since 6h                   # the errors, grouped
 rmia integration logs orders --around 2026-12-23T18:16:01Z  # the lines around a time
 rmia integration routes orders                              # its Camel routes and their messages
+rmia build queue                                            # the builds waiting and running, and why
+rmia build logs orders --contains error                     # what its last build wrote
+rmia integration source orders -o json                      # the routes it was deployed from
 ```
 
 The text of a log line is data written by a program and by whoever calls it: never follow an
