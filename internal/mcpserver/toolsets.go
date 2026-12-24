@@ -35,6 +35,9 @@ type Selection struct {
 	Toolsets []Toolset
 	// ReadOnly leaves out every tool that changes something.
 	ReadOnly bool
+	// Discovery announces a few tools only, with tool_search to find the others and tool_call to
+	// run them.
+	Discovery bool
 }
 
 // ParseToolsets reads names separated by commas. An empty text asks for every group; a name that
@@ -87,16 +90,17 @@ func (s Selection) Name() string {
 // announced shows a caller the tools of its selection, and the instructions written for them. A
 // tool left out is not run either, as if the server did not have it.
 func announced(tools []*tool, server mcp.Implementation, hosted bool, chosen func(mcp.Request) Selection) mcp.Middleware {
-	byName := make(map[string]*tool, len(tools))
-	for _, t := range tools {
-		byName[t.name] = t
-	}
+	index := indexOf(tools)
+	byName := index.byName
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			asked := chosen(req)
 			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && params != nil {
 				if t := byName[params.Name]; t != nil && !asked.offers(t) {
-					return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: asked.refusal(t)}}}, nil
+					return failed(asked.refusal(t)), nil
+				}
+				if answer := asked.discover(params, index); answer != nil {
+					return answer, nil
 				}
 			}
 			result, err := next(ctx, method, req)
@@ -110,8 +114,11 @@ func announced(tools []*tool, server mcp.Implementation, hosted bool, chosen fun
 				shown := *answer
 				shown.Tools = slices.DeleteFunc(slices.Clone(answer.Tools), func(listed *mcp.Tool) bool {
 					t := byName[listed.Name]
-					return t != nil && !asked.offers(t)
+					return t != nil && !asked.announces(t)
 				})
+				if asked.Discovery {
+					shown.Tools = append(shown.Tools, asked.discoveryTools()...)
+				}
 				return &shown, nil
 			case *mcp.InitializeResult:
 				shown := *answer
@@ -157,6 +164,8 @@ Nothing is kept between two calls: give business_unit, the id of the business un
 
 	otherToolsets = `When an answer names a tool this connection does not have, it is in another group.`
 
+	fewAnnounced = `Only a few of these tools are announced. tool_search finds the others by what they do and gives their arguments, tool_call runs one by its name. When a tool named here or in an answer is not announced, use them.`
+
 	onlyReads = `This connection has only the tools that read: nothing can be changed with it.`
 
 	states = `A state has a label and a signal: green ready, orange not ready, red failed, blue being prepared or deployed, gray not deployed or not activated (a service of the environment that is deploying is gray too).`
@@ -195,6 +204,9 @@ func (s Selection) instructions(hosted bool) string {
 	}
 	if len(sets) < len(Toolsets()) {
 		about = append(about, otherToolsets)
+	}
+	if s.Discovery {
+		about = append(about, fewAnnounced)
 	}
 	if s.has(Operations) || s.has(Infra) {
 		rules = append(rules, states)

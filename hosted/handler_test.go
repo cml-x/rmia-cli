@@ -670,6 +670,41 @@ func TestTheAddressChoosesTheToolsAnnounced(t *testing.T) {
 	}
 }
 
+func TestTheAddressAsksForDiscovery(t *testing.T) {
+	server := hostedOn(t, newPlatform(t))
+	agent, err := agentAt(t, server.URL+Path+"?toolsets=projects&readonly=true&discovery=true", goodToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if about := agent.InitializeResult().Instructions; !strings.Contains(about, "tool_search") {
+		t.Errorf("the instructions do not say how to find a tool: %s", about)
+	}
+	listed, err := agent.ListTools(context.Background(), nil)
+	if err != nil || len(listed.Tools) != 5 {
+		t.Fatalf("%v, %d tools", err, len(listed.Tools))
+	}
+	call := func(name string, args map[string]any) (string, bool) {
+		t.Helper()
+		answer, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer.Content[0].(*mcp.TextContent).Text, answer.IsError
+	}
+	direct, failed := call("env_list", map[string]any{"business_unit": "bu-1"})
+	if failed {
+		t.Fatal(direct)
+	}
+	if text, failed := call("tool_call", map[string]any{"name": "env_list", "arguments": map[string]any{"business_unit": "bu-1"}}); failed || text != direct {
+		t.Errorf("tool_call answered %q, a direct call %q", text, direct)
+	}
+	for _, name := range []string{"project_write", "resource_list"} {
+		if text, failed := call("tool_call", map[string]any{"name": name}); !failed {
+			t.Errorf("%s ran: %s", name, text)
+		}
+	}
+}
+
 func TestTheHeaderChoosesTheToolsUnlessTheAddressDoes(t *testing.T) {
 	server := hostedOn(t, newPlatform(t))
 	for query, want := range map[string]string{"": "rmia-operations", "?toolsets=infra": "rmia-infra"} {
@@ -697,6 +732,7 @@ func TestAnUnknownToolsetIsRefusedWithTheValidOnes(t *testing.T) {
 		"?toolsets=projects,common": "projects, operations, infra",
 		"?toolsets=projets":         "projects, operations, infra",
 		"?readonly=oui":             "true or false",
+		"?discovery=oui":            "discovery is true or false",
 	} {
 		resp, err := http.Post(server.URL+Path+query, "application/json", strings.NewReader(`{}`))
 		if err != nil {

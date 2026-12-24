@@ -149,6 +149,11 @@ groups named, separated by commas, and all of them without it:
 `readonly=true` keeps only the tools that read. A client that drops the parameters of an address
 sends the header `X-RMIA-Toolsets` instead.
 
+`discovery=true` announces a few tools only: `whoami`, `bu_list`, `env_list`, `env_status`,
+`resource_list`, `resource_status` and `health_check`, with `tool_search`, which finds the others by
+what they do and gives their arguments, and `tool_call`, which runs one. It goes with the other two
+parameters, and suits an agent that works with many servers at once.
+
 Every tool acts through the API of the platform and nothing else. Signing in, the context of the machine (`set-bu`, `set-env`, `remote use`)
 and the commands that work on the files of a project on the machine (`project init`, `fetch`, `push`) stay in the terminal;
 `project_create` makes the project without writing its files, and `route_init` gives the text of a route

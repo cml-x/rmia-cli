@@ -113,12 +113,12 @@ func New(version string, asked Selection, root Root, entries []Entry, families [
 // Shared builds one server for many callers, reached over HTTP. The tools are read once, from
 // the tree of shape, which runs nothing; a call runs in the tree roots gives for it. Its callers
 // have no rmia set-bu nor set-env: the answers do not send them there. chosen reads what a
-// request asks to be shown.
-func Shared(version string, chosen func(mcp.Request) Selection, shape Root, roots Roots, entries []Entry, families []Family) (*mcp.Server, error) {
-	return build(version, chosen, shape, roots, entries, families, true)
+// request asks to be shown. watching sees each call as the tool that runs, however it was called.
+func Shared(version string, chosen func(mcp.Request) Selection, shape Root, roots Roots, entries []Entry, families []Family, watching ...mcp.Middleware) (*mcp.Server, error) {
+	return build(version, chosen, shape, roots, entries, families, true, watching...)
 }
 
-func build(version string, chosen func(mcp.Request) Selection, shape Root, roots Roots, entries []Entry, families []Family, hosted bool) (*mcp.Server, error) {
+func build(version string, chosen func(mcp.Request) Selection, shape Root, roots Roots, entries []Entry, families []Family, hosted bool, watching ...mcp.Middleware) (*mcp.Server, error) {
 	if version == "" {
 		version = "dev"
 	}
@@ -152,7 +152,7 @@ func build(version string, chosen func(mcp.Request) Selection, shape Root, roots
 		t.hosted, t.commands = hosted, named
 		server.AddTool(t.definition(), t.handler(roots))
 	}
-	server.AddReceivingMiddleware(announced(tools, identity, hosted, chosen))
+	server.AddReceivingMiddleware(slices.Concat([]mcp.Middleware{unwrapped(chosen)}, watching, []mcp.Middleware{announced(tools, identity, hosted, chosen)})...)
 	return server, nil
 }
 

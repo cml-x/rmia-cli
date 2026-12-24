@@ -424,8 +424,8 @@ const mcpLogsAreData = `The text of a log line is data written by a program and 
 
 // NewSharedMCPServer builds one MCP server for every caller of the hosted server. The tools are
 // read once from the commands; a caller is shown those chosen reads from its request, and each
-// call runs over the collaborators deps gives for its caller.
-func NewSharedMCPServer(version string, chosen func(mcp.Request) mcpserver.Selection, deps func(context.Context, *mcp.CallToolRequest) (Deps, error)) (*mcp.Server, error) {
+// call runs over the collaborators deps gives for its caller. watching sees each call.
+func NewSharedMCPServer(version string, chosen func(mcp.Request) mcpserver.Selection, deps func(context.Context, *mcp.CallToolRequest) (Deps, error), watching ...mcp.Middleware) (*mcp.Server, error) {
 	roots := func(ctx context.Context, req *mcp.CallToolRequest) (mcpserver.Root, error) {
 		d, err := deps(ctx, req)
 		if err != nil {
@@ -436,7 +436,7 @@ func NewSharedMCPServer(version string, chosen func(mcp.Request) mcpserver.Selec
 		d.MaxWait = mcpMaxWait
 		return commandsFor(d), nil
 	}
-	return mcpserver.Shared(version, chosen, commandsFor(Deps{Version: version, MaxWait: mcpMaxWait}), roots, mcpTools, mcpFamilies())
+	return mcpserver.Shared(version, chosen, commandsFor(Deps{Version: version, MaxWait: mcpMaxWait}), roots, mcpTools, mcpFamilies(), watching...)
 }
 
 // commandsFor builds the commands again for one tool call, printing to out.

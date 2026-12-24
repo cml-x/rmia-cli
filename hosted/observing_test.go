@@ -67,11 +67,28 @@ func TestReadingsOfObserveAreLimitedAndReportedWithTheirScope(t *testing.T) {
 	if refused == "" {
 		t.Error("no reading was refused")
 	}
+	finder, err := agentAt(t, server.URL+Path+"?discovery=true", goodToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited := false
+	for i := 0; i <= 2*observingPerMinute && !limited; i++ {
+		answer, err := finder.CallTool(context.Background(), &mcp.CallToolParams{Name: "tool_call", Arguments: map[string]any{
+			"name": "logs_errors", "arguments": map[string]any{"kind": "integration", "name": "orders", "business_unit": "bu-1", "env": "nowhere"},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		limited = strings.Contains(answer.Content[0].(*mcp.TextContent).Text, "a minute at most")
+	}
+	if !limited {
+		t.Error("a reading made with tool_call is not counted")
+	}
 	if listed, err := agent.CallTool(context.Background(), &mcp.CallToolParams{Name: "env_list", Arguments: map[string]any{"business_unit": "bu-1"}}); err != nil || listed.IsError {
 		t.Errorf("a tool that reads nothing of RMIA Observe is limited too: %v, %+v", err, listed)
 	}
 	all := strings.Join(written.written(), "\n")
-	for _, want := range []string{"tools/call logs_read error", "user.id=user-1", "rmia.business_unit.id=bu-1", "rmia.environment=nowhere", "rmia.period.since=2h"} {
+	for _, want := range []string{"tools/call logs_read error", "tools/call logs_errors error", "user.id=user-1", "rmia.business_unit.id=bu-1", "rmia.environment=nowhere", "rmia.period.since=2h"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no %s in the log", want)
 		}

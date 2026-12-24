@@ -104,11 +104,10 @@ func NewHandler(ctx context.Context, cfg Config) (http.Handler, error) {
 		ResourceName:           "RMIA Platform",
 	})
 	// One server for every caller: its tools are read once, and a call runs for who sent it.
-	server, err := cli.NewSharedMCPServer(cfg.Version, selectionOf, h.depsOf)
+	server, err := cli.NewSharedMCPServer(cfg.Version, selectionOf, h.depsOf, toolsObserved(), observingLimited(newQuota(observingPerMinute)))
 	if err != nil {
 		return nil, err
 	}
-	server.AddReceivingMiddleware(toolsObserved(), observingLimited(newQuota(observingPerMinute)))
 	endpoint := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
 	signedIn := mcpauth.RequireBearerToken(h.users.verify, &mcpauth.RequireBearerTokenOptions{
 		ResourceMetadataURL:    public + metadataPath,

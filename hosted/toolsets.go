@@ -11,13 +11,15 @@ import (
 )
 
 const (
-	toolsetsParameter = "toolsets"
-	readOnlyParameter = "readonly"
+	toolsetsParameter  = "toolsets"
+	readOnlyParameter  = "readonly"
+	discoveryParameter = "discovery"
 	// ToolsetsHeader says the same as the parameter toolsets, for a client that does not keep the
 	// parameters of an address. The parameter wins over it.
 	ToolsetsHeader = "X-Rmia-Toolsets"
-	// readOnlyHeader carries the parameter readonly to selectionOf; one sent by a client is dropped.
-	readOnlyHeader = "X-Rmia-Readonly"
+	// These carry the other parameters to selectionOf; one sent by a client is dropped.
+	readOnlyHeader  = "X-Rmia-Readonly"
+	discoveryHeader = "X-Rmia-Discovery"
 
 	invalidRequest = -32600
 )
@@ -36,17 +38,19 @@ func selecting(next http.Handler) http.Handler {
 			refuseSelection(w, err.Error())
 			return
 		}
-		readOnly := false
-		if given := query.Get(readOnlyParameter); given != "" {
-			var err error
-			if readOnly, err = strconv.ParseBool(given); err != nil {
-				refuseSelection(w, "readonly is true or false, not "+strconv.Quote(given))
-				return
-			}
-		}
 		r = r.Clone(r.Context())
+		for parameter, header := range map[string]string{readOnlyParameter: readOnlyHeader, discoveryParameter: discoveryHeader} {
+			on := false
+			if given := query.Get(parameter); given != "" {
+				var err error
+				if on, err = strconv.ParseBool(given); err != nil {
+					refuseSelection(w, parameter+" is true or false, not "+strconv.Quote(given))
+					return
+				}
+			}
+			r.Header.Set(header, strconv.FormatBool(on))
+		}
 		r.Header.Set(ToolsetsHeader, asked)
-		r.Header.Set(readOnlyHeader, strconv.FormatBool(readOnly))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -64,5 +68,5 @@ func selectionOf(req mcp.Request) mcpserver.Selection {
 		return mcpserver.Selection{}
 	}
 	sets, _ := mcpserver.ParseToolsets(extra.Header.Get(ToolsetsHeader))
-	return mcpserver.Selection{Toolsets: sets, ReadOnly: extra.Header.Get(readOnlyHeader) == "true"}
+	return mcpserver.Selection{Toolsets: sets, ReadOnly: extra.Header.Get(readOnlyHeader) == "true", Discovery: extra.Header.Get(discoveryHeader) == "true"}
 }
