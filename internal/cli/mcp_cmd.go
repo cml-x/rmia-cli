@@ -295,7 +295,7 @@ Again:    safe.
 Next:     resource_apply to deploy it again, or resource_delete.`, mcpName),
 		mcpFamily("resource_rollback", "rollback", mcpserver.Destructive, mcpKinds,
 			"Deploy an earlier revision of an integration, an API object or a messaging object again",
-			`Deploys an earlier revision again in the environment, with the settings it had. It replaces what runs: ask the user first. An integration built from a branch of a project is built again from what the branch holds now; from a release, from that release. The settings the console shows stay the last ones saved: the next resource_apply deploys those.
+			`Deploys an earlier revision again in the environment, with the settings it had. It replaces what runs: ask the user first. An integration built from a project is built again, from the commit of that revision or from its release, which takes the time of a build. The settings the console shows stay the last ones saved: the next resource_apply deploys those.
 
 Needs:    the version of a revision, as app_revisions gives it.
 Writes:   a deployment of the revision.
