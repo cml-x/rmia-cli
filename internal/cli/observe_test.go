@@ -96,6 +96,17 @@ func logHit(at time.Time, level, message string) map[string]any {
 	}
 }
 
+func TestTheStreamOfAnEnvironmentIsNamedAsTheStoreNamesIt(t *testing.T) {
+	for environment, want := range map[string]string{
+		"production": `"production"`, "Sandbox": `"sandbox"`, "E2E-vps": `"e2e_vps"`, "a - b": `"a_b"`,
+		`dev" WHERE 1=1 --`: `"dev_where_1_1_"`,
+	} {
+		if got := streamOf(environment); got != want {
+			t.Errorf("streamOf(%q) = %s, want %s", environment, got, want)
+		}
+	}
+}
+
 func TestLogsAreThoseOfTheObjectOldestFirst(t *testing.T) {
 	api := observing(t)
 	now := observeNow()

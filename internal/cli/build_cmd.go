@@ -312,7 +312,7 @@ func (o observed) searchBuild(ctx context.Context, build buildObject, step, cont
 	if contains != "" {
 		where += " AND strpos(lower(message), " + sqlText(strings.ToLower(contains)) + ") > 0"
 	}
-	sql := "SELECT * FROM " + sqlName(strings.ToLower(o.environment)) + " WHERE " + where + " ORDER BY _timestamp DESC"
+	sql := "SELECT * FROM " + streamOf(o.environment) + " WHERE " + where + " ORDER BY _timestamp DESC"
 	hits, err := o.searchLogs(ctx, sql, from, to, skip, tail+1)
 	if err != nil {
 		return nil, "", err

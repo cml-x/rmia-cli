@@ -64,7 +64,13 @@ type logsAnswer struct {
 
 func sqlText(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
 
-func sqlName(value string) string { return `"` + strings.ReplaceAll(value, `"`, `""`) + `"` }
+var notInStreamName = regexp.MustCompile(`[^a-zA-Z0-9_:]+`)
+
+// streamOf names, quoted for a query, where OpenObserve keeps the logs of an environment. It
+// renames what it receives: "E2E-vps" is kept in "e2e_vps".
+func streamOf(environment string) string {
+	return `"` + strings.ToLower(notInStreamName.ReplaceAllString(environment, "_")) + `"`
+}
 
 // ofAccess tells the objects whose lines are the calls they received, without level nor message.
 func (k workloadKind) ofAccess() bool { return k.view == "gateway" }
@@ -151,7 +157,7 @@ func (o observed) searchLogs(ctx context.Context, sql string, from, to time.Time
 var errNoLogs = errors.New("RMIA Observe holds no log of this environment")
 
 func (o observed) lines(ctx context.Context, where, order string, from, to time.Time, skip, size int) ([]logLine, error) {
-	sql := "SELECT * FROM " + sqlName(strings.ToLower(o.environment)) + " WHERE " + where + " ORDER BY _timestamp " + order
+	sql := "SELECT * FROM " + streamOf(o.environment) + " WHERE " + where + " ORDER BY _timestamp " + order
 	hits, err := o.searchLogs(ctx, sql, from, to, skip, size)
 	if err != nil {
 		return nil, err
@@ -271,7 +277,7 @@ func (o observed) previousPod(ctx context.Context, d Deps, from, to time.Time) (
 	if err != nil {
 		return "", err
 	}
-	sql := "SELECT k8s_pod_name AS pod, max(_timestamp) AS last FROM " + sqlName(strings.ToLower(o.environment)) + " WHERE " + where +
+	sql := "SELECT k8s_pod_name AS pod, max(_timestamp) AS last FROM " + streamOf(o.environment) + " WHERE " + where +
 		" GROUP BY k8s_pod_name ORDER BY last DESC"
 	hits, err := o.searchLogs(ctx, sql, from, to, 0, 50)
 	if err != nil {
