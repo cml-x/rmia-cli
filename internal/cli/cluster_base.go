@@ -44,6 +44,8 @@ func newClusterStatusCommand(d Deps) *cobra.Command {
 		Long: `Reads the base of a cluster: what the platform installs on it so that environments can run there
 (Flux, Envoy Gateway, the CRDs of Camel K, the operators of the configurations and of the logs).
 The state is ready, installing, failed with the reason, or none for a cluster registered before the platform installed a base.
+It also tells whether the environments of the cluster can read their configurations: the platform
+needs the public keys of the cluster for that.
 
 Needs:    rmia login; the cluster registered (rmia cluster create); a business unit (rmia set-bu,
           --business-unit) or --org, the one the cluster serves.
@@ -75,11 +77,13 @@ func newClusterUpgradeCommand(d Deps) *cobra.Command {
 		Short: "Install the base of a cluster, or bring it to the versions of the platform",
 		Long: `Installs what a cluster needs to run environments, or brings it to the versions the platform now
 gives. Only this cluster changes. rmia cluster create does it for a new cluster: use this command
-for a cluster registered before, after an upgrade of the platform, or to try again after a failure.
+for a cluster registered before, after an upgrade of the platform, when the cluster changed its keys, or to try again after a
+failure.
 
 Needs:    rmia login; the cluster registered (rmia cluster create); a business unit (rmia set-bu,
           --business-unit) or --org, the one the cluster serves.
-Writes:   the base on the cluster: Flux, Envoy Gateway, the CRDs of Camel K, the operators
+Writes:   the public keys of the cluster in the platform, for its environments to read their
+          configurations; the base on the cluster: Flux, Envoy Gateway, the CRDs of Camel K, the operators
           of the configurations and of the logs.
 Prints:   that the installation started; it goes on after the command ends.
 Again:    safe; what is already at the right version stays as it is.
@@ -101,7 +105,23 @@ Next:     rmia cluster status <name>.`,
 
 var baseSignals = map[string]string{"ready": "green", "installing": "orange", "waiting": "gray", "failed": "red"}
 
+var accessSignals = map[string]string{"ready": "green", "none": "orange", "failed": "red"}
+
+func printAccess(w io.Writer, cluster string, access *platform.VaultAccess) {
+	if access == nil || accessSignals[access.State] == "" {
+		return
+	}
+	fmt.Fprintf(w, "Access to the configurations: %s\n", mark(w, accessSignals[access.State], access.State))
+	if access.Message != "" {
+		fmt.Fprintf(w, "  %s\n", access.Message)
+	}
+	if access.State != "ready" {
+		fmt.Fprintf(w, "Register the keys of the cluster with: rmia cluster upgrade %s\n", cluster)
+	}
+}
+
 func printBase(w io.Writer, cluster string, base platform.ClusterBase) {
+	printAccess(w, cluster, base.VaultAccess)
 	fmt.Fprintf(w, "Base of %s: %s\n", cluster, mark(w, baseSignals[base.State], base.State))
 	switch base.State {
 	case "ready":

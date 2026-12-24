@@ -36,8 +36,9 @@ shared by every organization.
 
 Needs:    rmia login; a business unit (rmia set-bu, --business-unit) or --org; the kubeconfig of
           the cluster; --endpoint when it names a loopback address.
-Writes:   the cluster in the platform, which then installs on it what environments need: Flux,
-          Envoy Gateway, the CRDs of Camel K, the operators of the configurations and of the logs.
+Writes:   the cluster and its public keys in the platform, which then installs on it what
+          environments need: Flux, Envoy Gateway, the CRDs of Camel K, the operators of the
+          configurations and of the logs.
 Prints:   the cluster, its endpoint, its status, its labels and the state of its base.
 Next:     rmia cluster status <name>, until the base is ready.`,
 		Example: `  rmia cluster create --name paris-1 --kubeconfig ~/.rmia/clusters/203.0.113.10.yaml --alias "Paris 1"
@@ -108,6 +109,7 @@ func printCluster(cmd *cobra.Command, c platform.Cluster) {
 		fmt.Fprintf(w, "  label     %s=%s\n", k, c.Labels[k])
 	}
 	if c.Base != nil {
+		c.Base.VaultAccess = c.VaultAccess
 		printBase(w, c.Name, *c.Base)
 	}
 }
@@ -119,8 +121,9 @@ func newClusterDeleteCommand(d Deps) *cobra.Command {
 		Use:   "delete <name>",
 		Short: "Delete a cluster from the platform",
 		Long: `Removes a cluster from the platform, which stops joining it from the hub. Nothing is removed on
-the servers: k3s and what runs on it stay. The platform does not check whether targets are
-placed on the cluster: delete them first (rmia target delete). --yes stands for the confirmation.
+the servers: k3s and what runs on it stay. Its environments can no
+longer read their configurations. Refused while targets are placed on the cluster: delete them
+first (rmia target delete). --yes stands for the confirmation.
 
 Needs:    rmia login; rmia set-bu or --business-unit; the right to delete the cluster.
 Writes:   removes the cluster from the platform; nothing on the servers.

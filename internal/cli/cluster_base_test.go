@@ -74,3 +74,20 @@ func TestClusterCreateTellsTheStateOfTheBase(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestClusterStatusTellsWhetherTheConfigurationsCanBeRead(t *testing.T) {
+	for state, want := range map[string]string{"ready": "configurations: ready (green)", "none": "rmia cluster upgrade paris-1", "failed": "ECONNREFUSED"} {
+		access := &platform.VaultAccess{State: state}
+		if state == "failed" {
+			access.Message = "The cluster did not give its public keys: ECONNREFUSED"
+		}
+		out := runBase(t, &baseAPI{answer: platform.ClusterBase{State: "ready", VaultAccess: access}}, "cluster", "status", "paris-1", "--business-unit", "bu-1")
+		if !strings.Contains(out, want) {
+			t.Errorf("%s: no %q in:\n%s", state, want, out)
+		}
+	}
+	out := runBase(t, &baseAPI{answer: platform.ClusterBase{State: "ready", VaultAccess: &platform.VaultAccess{State: "off"}}}, "cluster", "status", "paris-1", "--business-unit", "bu-1")
+	if strings.Contains(out, "configurations") {
+		t.Fatal(out)
+	}
+}
