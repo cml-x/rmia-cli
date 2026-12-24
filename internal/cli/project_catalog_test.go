@@ -19,6 +19,9 @@ var catalogFiles = map[string]string{
 	  {"name":"Camel Main 4.14.5","version":"4.14.5","runtime":"Main","fileName":"camel-main/4.14.5/index-old.json"},
 	  {"name":"Camel Main 4.18.0","version":"4.18.0","runtime":"Main","fileName":"camel-main/4.18.0/index-a1.json"},
 	  {"name":"Camel Quarkus 3.32.0","version":"3.32.0","runtime":"Quarkus","fileName":"camel-quarkus/3.32.0/index-q1.json"}]}`,
+	"/build/camel-catalog/camel-quarkus/3.32.0/index-q1.json": `{"name":"Camel Quarkus 3.32.0","version":"3.32.0","runtime":"Quarkus","catalogs":{
+	  "components":{"file":"components-q1.json"}}}`,
+	"/build/camel-catalog/camel-quarkus/3.32.0/components-q1.json": `{"timer":{"component":{"kind":"component","name":"timer"}},"direct":{"component":{"kind":"component","name":"direct"}}}`,
 	"/build/camel-catalog/camel-main/4.18.0/index-a1.json": `{"name":"Camel Main 4.18.0","version":"4.18.0","runtime":"Main","catalogs":{
 	  "components":{"file":"components-c1.json"},"kamelets":{"file":"kamelets-k1.json"},"patterns":{"file":"patterns-p1.json"}}}`,
 	"/build/camel-catalog/camel-main/4.18.0/components-c1.json": `{

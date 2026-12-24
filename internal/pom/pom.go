@@ -49,6 +49,8 @@ type Result struct {
 type dependency struct {
 	coordinates
 	version string
+	// from is the file that needs it: a source, before .camel.json.
+	from string
 }
 
 // Regenerate computes the pom.xml of the project in root, without writing it. In a pom.xml that
@@ -98,11 +100,15 @@ func Regenerate(root, groupID, artifactID string, prune bool) (Result, error) {
 // wanted lists what the sources use and what .camel.json declares.
 func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, error) {
 	byID := map[string]dependency{}
-	add := func(id, version string) {
+	add := func(id, version, from string) {
 		group, name, _ := strings.Cut(id, ":")
-		if _, known := byID[id]; !known || version != "" {
-			byID[id] = dependency{coordinates{group, name}, version}
+		d, known := byID[id]
+		if !known || version != "" {
+			d = dependency{coordinates{group, name}, version, from}
+		} else if d.from == Manifest {
+			d.from = from
 		}
+		byID[id] = d
 	}
 
 	declared, err := readManifest(manifest)
@@ -116,10 +122,10 @@ func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, 
 			ignored = append(ignored, d)
 			continue
 		}
-		add(id, version)
+		add(id, version, Manifest)
 		if a := c.artifacts[strings.TrimPrefix(id, quarkusGroup+":")]; a != nil {
 			for _, t := range a.Dependencies {
-				add(t.id(), "")
+				add(t.id(), "", Manifest)
 			}
 		}
 	}
@@ -139,8 +145,9 @@ func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, 
 			if err != nil {
 				return err
 			}
+			rel, _ := filepath.Rel(root, p)
 			for _, id := range c.inspect(p, string(source)) {
-				add(id, "")
+				add(id, "", filepath.ToSlash(rel))
 			}
 			return nil
 		})

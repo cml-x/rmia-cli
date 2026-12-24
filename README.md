@@ -69,6 +69,8 @@ rmia cluster enable otel --cluster paris-1
 | `rmia secret` | Templates, configurations and their distributions in Secret Manager. Values come from `--file` or `--stdin`, never from the command line; `distribute` sends a configuration to every target of the environment |
 | `rmia project` | List the projects and templates of the business unit, create a project and write its files here, fetch one, choose the Git source |
 | `rmia project files`, `rmia project read`, `rmia project write` | List, read and change the files of a project in its repository, without a local copy; `write` puts `--file <path>=<file>`, `--move <old>=<new>` and `--remove <path>` in one commit |
+| `rmia project validate` | Checks a project without deploying it: files that cannot be read, components and kamelets the catalog lacks, files a route names, `pom.xml`, routes that are not loaded, schemas and operations of a contract. Each problem comes with its file and its line |
+| `rmia project history`, `rmia project diff` | The commits of a project, with their author and their files; what changed between two branches, tags or commits, or since a release |
 | `rmia project push` | Sends the files of a folder that differ from the project in one commit, `-m` for its message; `--file` for some files only, `--delete` to remove those absent from the folder, `--dry-run` to list the changes first. `--regenerate-pom` first adds to `pom.xml` the dependencies the routes, the Java code and `.camel.json` need, and adds a `.camel.json` to a project without one, for its metrics, traces and JSON logs; `--prune-pom` also removes the Camel components none of them names. A `.rmiaignore` at the top of the folder names the paths to leave out |
 | `rmia project init` | Creates a project from Blank Routes, named after the current folder unless a name is given, and writes its files in that folder, which must be empty |
 | `rmia schema` | Lists, reads, checks and publishes the schemas of the business unit: OpenAPI, AsyncAPI, JSON Schema, Avro, Protobuf. `check` says each problem without keeping anything; `publish` checks, then publishes a new version; `create`, `version create` and `draft update` work on drafts; `rules` sets what is checked |
@@ -120,7 +122,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 114 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 117 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json

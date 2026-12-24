@@ -132,6 +132,14 @@ option or a stylesheet may need it; `--prune-pom` removes it, in the CLI only. A
 `blank`: the build of an integration takes the `pom.xml` as it is, and without them it sends neither
 metrics nor traces, whatever the properties the platform gives it.
 
+`rmia project validate` reads the files of the project as its archive gives them (`internal/validate`)
+and runs no Maven: it answers in seconds, and the build stays the judge of the options of a
+component. It takes the names of the components from the catalog of the integration editor, for
+Quarkus, and the dependencies from the inspection above, so what it asks for is what
+`--regenerate-pom` adds. What may be right in a way it cannot see is a warning: a `pom.xml` with a
+parent or kept by hand, a component Java code may add. `rmia project diff` compares two archives,
+since the Git sources do not all compare two refs through project-service.
+
 SSH uses a key only (`--ssh-key`, or the SSH agent), with `known_hosts` checked; a host that is
 not known is refused unless `--accept-new-host` is given. Every command can be run again and keeps
 what is in place, like the scripts it replaces.
