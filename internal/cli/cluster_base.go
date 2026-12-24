@@ -42,8 +42,8 @@ func newClusterStatusCommand(d Deps) *cobra.Command {
 		Use:   "status <name>",
 		Short: "Tell whether a cluster has what it needs to run environments",
 		Long: `Reads the base of a cluster: what the platform installs on it so that environments can run there
-(Flux, Envoy Gateway, the CRDs of Camel K). The state is ready, installing, failed with the reason,
-or none for a cluster registered before the platform installed a base.
+(Flux, Envoy Gateway, the CRDs of Camel K, the operators of the configurations and of the logs).
+The state is ready, installing, failed with the reason, or none for a cluster registered before the platform installed a base.
 
 Needs:    rmia login; the cluster registered (rmia cluster create); a business unit (rmia set-bu,
           --business-unit) or --org, the one the cluster serves.
@@ -79,7 +79,8 @@ for a cluster registered before, after an upgrade of the platform, or to try aga
 
 Needs:    rmia login; the cluster registered (rmia cluster create); a business unit (rmia set-bu,
           --business-unit) or --org, the one the cluster serves.
-Writes:   the base on the cluster: Flux, Envoy Gateway and the CRDs of Camel K.
+Writes:   the base on the cluster: Flux, Envoy Gateway, the CRDs of Camel K, the operators
+          of the configurations and of the logs.
 Prints:   that the installation started; it goes on after the command ends.
 Again:    safe; what is already at the right version stays as it is.
 Next:     rmia cluster status <name>.`,
