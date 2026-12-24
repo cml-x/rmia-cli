@@ -27,11 +27,14 @@ users:
   user: {token: abc}
 `
 
-type fakeRegistry struct{ got platform.ClusterRequest }
+type fakeRegistry struct {
+	got  platform.ClusterRequest
+	base *platform.ClusterBase
+}
 
 func (f *fakeRegistry) RegisterCluster(_ context.Context, r platform.ClusterRequest) (platform.Cluster, error) {
 	f.got = r
-	return platform.Cluster{Name: r.Name, Labels: map[string]string{"rmia.io/org": "org-1"}}, nil
+	return platform.Cluster{Name: r.Name, Labels: map[string]string{"rmia.io/org": "org-1"}, Base: f.base}, nil
 }
 
 type noDialer struct{}

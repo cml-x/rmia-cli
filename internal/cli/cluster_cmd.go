@@ -25,8 +25,7 @@ func newClusterCreateCommand(d Deps) *cobra.Command {
 		Short: "Register a k3s cluster for a business unit or a whole organization",
 		Long: `Registers a cluster with the platform, which joins it from the hub.
 
-The cluster is given by its kubeconfig (--kubeconfig), read on this machine; nothing reaches the
-servers. For a Kubernetes you already run, any distribution, give its kubeconfig. From bare
+The cluster is given by its kubeconfig (--kubeconfig), read on this machine. For a Kubernetes you already run, any distribution, give its kubeconfig. From bare
 servers, install k3s first with rmia remote cluster init (and rmia remote server add for more
 machines), then give the kubeconfig it wrote, ~/.rmia/clusters/<host>.yaml.
 
@@ -37,9 +36,10 @@ shared by every organization.
 
 Needs:    rmia login; a business unit (rmia set-bu, --business-unit) or --org; the kubeconfig of
           the cluster; --endpoint when it names a loopback address.
-Writes:   the cluster in the platform; nothing on the servers.
-Prints:   the cluster, its endpoint, its status and its labels.
-Next:     rmia cluster enable <addon> --cluster <name>.`,
+Writes:   the cluster in the platform, which then installs on it what environments need: Flux,
+          Envoy Gateway and the CRDs of Camel K.
+Prints:   the cluster, its endpoint, its status, its labels and the state of its base.
+Next:     rmia cluster status <name>, until the base is ready.`,
 		Example: `  rmia cluster create --name paris-1 --kubeconfig ~/.rmia/clusters/203.0.113.10.yaml --alias "Paris 1"
   rmia cluster create --name shared-1 --kubeconfig shared.yaml --org 298765432109876543`,
 		Args: cobra.NoArgs,
@@ -106,6 +106,9 @@ func printCluster(cmd *cobra.Command, c platform.Cluster) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		fmt.Fprintf(w, "  label     %s=%s\n", k, c.Labels[k])
+	}
+	if c.Base != nil {
+		printBase(w, c.Name, *c.Base)
 	}
 }
 
