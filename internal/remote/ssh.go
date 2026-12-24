@@ -3,12 +3,15 @@ package remote
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,7 +62,7 @@ func (d SSHDialer) Dial(ctx context.Context, t Target) (Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	hostKey, err := hostKeyCallback(t)
+	hostKey, algorithms, err := hostKeyCheck(t)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +70,7 @@ func (d SSHDialer) Dial(ctx context.Context, t Target) (Session, error) {
 	if timeout == 0 {
 		timeout = 15 * time.Second
 	}
-	cfg := &ssh.ClientConfig{User: t.User, Auth: []ssh.AuthMethod{auth}, HostKeyCallback: hostKey, Timeout: timeout}
+	cfg := &ssh.ClientConfig{User: t.User, Auth: []ssh.AuthMethod{auth}, HostKeyCallback: hostKey, HostKeyAlgorithms: algorithms, Timeout: timeout}
 
 	dialer := net.Dialer{Timeout: timeout}
 	conn, err := dialer.DialContext(ctx, "tcp", t.Address())
@@ -86,7 +89,7 @@ func (d SSHDialer) authMethod(keyPath string) (ssh.AuthMethod, error) {
 	if keyPath == "" {
 		sock := os.Getenv("SSH_AUTH_SOCK")
 		if sock == "" {
-			return nil, errors.New("no SSH key: give --ssh-key or start an SSH agent")
+			return nil, errors.New("no SSH key: make one with rmia remote init, give --ssh-key or start an SSH agent")
 		}
 		conn, err := net.Dial("unix", sock)
 		if err != nil {
@@ -114,23 +117,28 @@ func (d SSHDialer) authMethod(keyPath string) (ssh.AuthMethod, error) {
 }
 
 // A host is known by its line in known_hosts. A host not listed is refused, or added with
-// AcceptNewHost; a host whose key has changed is always refused.
-func hostKeyCallback(t Target) (ssh.HostKeyCallback, error) {
+// AcceptNewHost; a host whose key has changed is always refused. The algorithms put first the types
+// of key listed for the host: a server has a key of each type, and known_hosts often lists one.
+func hostKeyCheck(t Target) (ssh.HostKeyCallback, []string, error) {
 	file := t.KnownHosts
 	if file == "" {
 		file = expandHome("~/.ssh/known_hosts")
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDONLY, 0o600)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	f.Close()
 	check, err := knownhosts.New(file)
 	if err != nil {
-		return nil, fmt.Errorf("%s cannot be read: %w", file, err)
+		return nil, nil, fmt.Errorf("%s cannot be read: %w", file, err)
+	}
+	algorithms, err := hostKeyAlgorithms(check, t.Address())
+	if err != nil {
+		return nil, nil, err
 	}
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		err := check(hostname, remote, key)
@@ -153,7 +161,37 @@ func hostKeyCallback(t Target) (ssh.HostKeyCallback, error) {
 		defer out.Close()
 		_, err = fmt.Fprintln(out, line)
 		return err
-	}, nil
+	}, algorithms, nil
+}
+
+// hostKeyAlgorithms reads the keys listed for a host by checking a key that none can be.
+func hostKeyAlgorithms(check ssh.HostKeyCallback, address string) ([]string, error) {
+	public, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	probe, err := ssh.NewPublicKey(public)
+	if err != nil {
+		return nil, err
+	}
+	var keyErr *knownhosts.KeyError
+	if !errors.As(check(address, &net.TCPAddr{IP: net.IPv4zero}, probe), &keyErr) || len(keyErr.Want) == 0 {
+		return nil, nil
+	}
+	var algorithms []string
+	for _, known := range keyErr.Want {
+		if known.Key.Type() == ssh.KeyAlgoRSA {
+			algorithms = append(algorithms, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256)
+			continue
+		}
+		algorithms = append(algorithms, known.Key.Type())
+	}
+	for _, algorithm := range ssh.SupportedAlgorithms().HostKeys {
+		if !slices.Contains(algorithms, algorithm) {
+			algorithms = append(algorithms, algorithm)
+		}
+	}
+	return algorithms, nil
 }
 
 func expandHome(p string) string {
