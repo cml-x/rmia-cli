@@ -24,6 +24,8 @@ var (
 	mcpSecret      = mcpserver.Arg{Name: "name", Description: "the name of the configuration, as secret_list gives it"}
 )
 
+var mcpGateway = mcpserver.Arg{Name: "gateway", Description: "the name of the API gateway, as resource_list gives it"}
+
 var mcpProject = mcpserver.Arg{Name: "name", Description: "the name of the project, as project_list gives it"}
 
 var (
@@ -187,6 +189,9 @@ var mcpTools = []mcpserver.Entry{
 	{Command: "project delete", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpProject)},
 	{Command: "integration routes", As: "camel_routes", Toolset: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "name", Description: "the name of the integration, as resource_list gives it"})},
 	{Command: "trace show", Toolset: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "trace", Description: "the identifier of the trace, as traces_search or a line of logs_read gives it: 32 hexadecimal digits"})},
+	{Command: "api gateway listener list", As: "gateway_listener_list", Toolset: mcpserver.Operations, Args: mcpArgs(mcpGateway)},
+	{Command: "api gateway listener options", As: "gateway_listener_options", Toolset: mcpserver.Operations, Args: mcpArgs(mcpGateway)},
+	{Command: "api gateway listener add", As: "gateway_listener_add", Toolset: mcpserver.Operations, Kind: mcpserver.Write, Args: mcpArgs(mcpGateway)},
 	{Command: "secret templates", Toolset: mcpserver.Operations},
 	{Command: "secret template", Toolset: mcpserver.Operations, Args: mcpArgs(mcpserver.Arg{Name: "template", Description: "the identifier of the template, as secret_templates gives it"})},
 	{Command: "secret list", Toolset: mcpserver.Operations},
@@ -235,7 +240,7 @@ func mcpFamily(name, verb string, kind mcpserver.Kind, kinds []mcpserver.Member,
 }
 
 func mcpFamilies() []mcpserver.Family {
-	optionalName := mcpserver.Arg{Name: "name", Description: "the name to give it; without one it gets the name the console proposes, which stream-cluster and stream-topic do not have", Optional: true}
+	optionalName := mcpserver.Arg{Name: "name", Description: "the name to give it; without one it gets the name the console proposes, which stream-cluster and stream-topic do not have. An api-gateway and an api-auth-gateway take none: theirs is generated, give an alias", Optional: true}
 	create := mcpFamily("resource_create", "create", mcpserver.Write, mcpKinds,
 		"Create an integration, an API object or a messaging object in the environment",
 		`Creates the object as the panel of the console does: the same checks, the same settings, the same policies added with it. The routes of an integration come inline (routes) or from a project (project, ref).
@@ -243,7 +248,7 @@ func mcpFamilies() []mcpserver.Family {
 Needs:    the environment of whoami, or env.
 Writes:   the object in the platform, bound to the environment. Nothing is deployed unless apply is true.
 Again:    refused when the name is taken.
-Next:     resource_apply, then resource_status.`, optionalName)
+Next:     for an api-gateway, gateway_listener_options then gateway_listener_add, for a new one only has an access point in plain HTTP; then resource_apply and resource_status.`, optionalName)
 	create.Files = []string{"routes"}
 	status := mcpFamily("resource_status", "status", mcpserver.Read, mcpKinds,
 		"Show an integration, an API object or a messaging object as its page in the console",

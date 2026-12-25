@@ -39,7 +39,7 @@ var apiKinds = []workloadKind{
 		collection: "api-gateways", componentType: "gateway", console: "/api-manager", view: "gateway",
 		about: `An API gateway receives the calls of the outside on its listeners and routes them to the API
 instances. It is created with its security, backend traffic and client traffic policies.`,
-		proposed: true, example: " edge --file gateway.json",
+		proposed: true, generated: true, example: " --alias edge --file gateway.json",
 		metrics: []string{"http", "traffic"}, traced: true,
 	},
 	{
@@ -61,7 +61,7 @@ created with its security and backend traffic policies, on its own or in an API 
 		command: "auth-gateway", path: "rmia api auth-gateway", one: "auth gateway", many: "auth gateways",
 		collection: "auth-gateways", componentType: "auth-gateway", console: "/api-manager", view: "auth-gateway",
 		about:    `An auth gateway gives tokens to the applications that call the APIs.`,
-		proposed: true, example: " --file auth-gateway.json",
+		proposed: true, generated: true, example: " --alias partners --file auth-gateway.json",
 	},
 	{
 		command: "group", path: "rmia api group", one: "API group", many: "API groups",

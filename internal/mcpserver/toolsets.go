@@ -172,7 +172,7 @@ Nothing is kept between two calls: give business_unit, the id of the business un
 
 	writtenThenApplied = `A change is written first (%s) and reaches the cluster with the apply tool of the part.`
 
-	resources = `Integrations, API objects and messaging objects go through the resource_ tools, with their kind.`
+	resources = `Integrations, API objects and messaging objects go through the resource_ tools, with their kind. A gateway receives calls on its access points: gateway_listener_options gives the domains and the certificates one can use, secret_distribute makes the certificate available when it is not, gateway_listener_add adds the access point, resource_apply opens it.`
 
 	beforeCreatingAUnit = `Ask the user before bu_create makes a business unit.`
 

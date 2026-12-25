@@ -61,6 +61,7 @@ rmia integration source <name>; rmia integration|api gateway|api auth-gateway|st
 rmia build queue | logs <integration> [--step] [--contains] [--tail]
 rmia integration capacity list <name> [--capacity] | set | reset <name> <capacity>; rmia group bind|unbind <group> <component>
 rmia api gateway|upstream|instance|auth-gateway|group <same commands>
+rmia api gateway listener list | options | add --protocol [--domain] [--certificate] [--port] [--name]   <gateway>
 rmia stream cluster|user|topic <same commands> [--cluster]
 rmia secret templates | template <t> | list | show | reveal | create <t> <name> --file|--stdin | set | delete --yes
 rmia secret distribute | undistribute <name> [--env]; rmia secret distributions [<name>]

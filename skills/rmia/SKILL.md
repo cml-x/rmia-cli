@@ -112,6 +112,21 @@ key=value`, where a dotted key reaches into an object. The fields of a capacity 
 Give `--wait` a duration on `apply` when the next step depends on the result. If it runs out, the
 deployment goes on: follow it with the `status` command and do not apply a second time.
 
+To publish APIs over HTTPS, create the gateway, then give it an access point. Its name is generated:
+read it in the answer of `create`.
+
+```sh
+rmia api gateway create --alias public                      # answers gateway-x7k2p9
+rmia api gateway listener options gateway-x7k2p9 -o json    # domains and certificates it can use
+rmia secret distribute <certificate>                        # only when available is false
+rmia api gateway listener add gateway-x7k2p9 --protocol HTTPS --domain <domain> --certificate <certificate>
+rmia api gateway apply gateway-x7k2p9 --wait 5m
+rmia api gateway listener list gateway-x7k2p9 -o json       # gateway: the setting of an API instance on it
+```
+
+On a shared cluster, the platform gives the gateway a domain and its certificate. Take the domain
+that starts with the name of the gateway: a wildcard answers for a single gateway of the cluster.
+
 ## Ask before these
 
 These commands take down or remove something. State what will be lost, then wait for the user's

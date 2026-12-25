@@ -41,7 +41,9 @@ type storedConfig struct {
 	Alias       string `json:"alias,omitempty"`
 	Description string `json:"description,omitempty"`
 	Sensitive   bool   `json:"sensitive"`
-	Template    struct {
+	// Shared marks one of the platform, open to every business unit: it is only read and distributed.
+	Shared   bool `json:"shared,omitempty"`
+	Template struct {
 		Name      string `json:"name"`
 		Namespace string `json:"namespace"`
 	} `json:"template"`
@@ -318,7 +320,8 @@ func newSecretListCommand(d Deps) *cobra.Command {
 		Use:   "list",
 		Short: "List the configurations of the business unit",
 		Long: `Lists the configurations of the business unit, read template by template as the console reads
-them. Their values are not shown.
+them. Their values are not shown. Those of the platform are open to every business unit: they
+are distributed as any other, and cannot be revealed, changed nor deleted.
 
 Needs:    ` + secretNeeds + `
 Writes:   nothing.
@@ -341,9 +344,9 @@ Prints:   one line per configuration; with -o json, what the platform answered.`
 					return
 				}
 				tw := table(w)
-				fmt.Fprintln(tw, "NAME\tTEMPLATE\tSENSITIVE\tDESCRIPTION")
+				fmt.Fprintln(tw, "NAME\tTEMPLATE\tSENSITIVE\tPLATFORM\tDESCRIPTION")
 				for _, config := range configs {
-					fmt.Fprintf(tw, "%s\t%s\t%v\t%s\n", config.Name, config.Template.Name, config.Sensitive, orDash(config.Description))
+					fmt.Fprintf(tw, "%s\t%s\t%v\t%v\t%s\n", config.Name, config.Template.Name, config.Sensitive, config.Shared, orDash(config.Description))
 				}
 				tw.Flush()
 			})

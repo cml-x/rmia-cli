@@ -31,6 +31,7 @@ type workloadKind struct {
 	settings      string   // what --file and --set hold
 	about         string   // the paragraph of the console that tells what it is
 	proposed      bool     // the console proposes a name when none is given
+	generated     bool     // the name is always the one the platform generates
 	inGroup       string   // a group it can be added to (--group), or none
 	isGroup       bool     // a group: bound to environments, holding other objects
 	ofCluster     bool     // a user or a topic of a messaging cluster (--cluster)
@@ -278,6 +279,9 @@ func newWorkloadCommand(d Deps, k workloadKind) *cobra.Command {
 	}
 	if k.view == "integration" {
 		cmd.AddCommand(newWorkloadSourceCommand(d, k))
+	}
+	if k.view == "gateway" {
+		cmd.AddCommand(newGatewayListenerCommand(d, k))
 	}
 	return cmd
 }
@@ -556,7 +560,9 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 	}
 	text := "Creates " + k.a() + " in the environment as the console's panel does: the same checks with the same\n" +
 		"messages, the same settings, the same policies added with it."
-	if k.proposed {
+	if k.generated {
+		text += " Its name is generated and\ncannot be chosen, as in the console: --alias gives it a name of your own."
+	} else if k.proposed {
 		text += " Without a name, it gets the one the console\nproposes."
 	}
 	cmd := &cobra.Command{
@@ -570,6 +576,9 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !k.proposed && len(args) == 0 {
 				return fmt.Errorf("give the name of the %s", k.one)
+			}
+			if k.generated && len(args) == 1 {
+				return fmt.Errorf("the name of an %s is generated and cannot be chosen: leave it out, and give --alias", k.one)
 			}
 			t, err := s.inEnv(cmd.Context(), d)
 			if err != nil {
