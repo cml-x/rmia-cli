@@ -7,6 +7,7 @@
     "camel:micrometer",
     "mvn:io.quarkus:quarkus-micrometer-opentelemetry",
     "mvn:io.quarkus:quarkus-logging-json",
+    "camel:observability-services",
     "mvn:io.quarkus:quarkus-container-image-jib"
   ],
   "defaultProperties": {

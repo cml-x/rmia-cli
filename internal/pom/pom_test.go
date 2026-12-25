@@ -203,7 +203,7 @@ func TestAProjectThatKeepsItsPom(t *testing.T) {
 func TestAProjectWithoutManifestGetsTheOneOfThePlatform(t *testing.T) {
 	root := project(t, map[string]string{"src/main/resources/r.yaml": csvRoute})
 	res := regenerate(t, root, false)
-	for _, want := range []string{"camel-quarkus-opentelemetry2", "camel-quarkus-micrometer", "quarkus-micrometer-opentelemetry", "quarkus-logging-json", "camel-quarkus-csv"} {
+	for _, want := range []string{"camel-quarkus-opentelemetry2", "camel-quarkus-micrometer", "quarkus-micrometer-opentelemetry", "quarkus-logging-json", "camel-quarkus-observability-services", "camel-quarkus-csv"} {
 		if !strings.Contains(string(res.Content), "<artifactId>"+want+"</artifactId>") {
 			t.Errorf("%s is missing", want)
 		}
