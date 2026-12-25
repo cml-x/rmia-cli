@@ -50,7 +50,7 @@ func TestProbesOffOrFailing(t *testing.T) {
 		Probes *probes `json:"probes"`
 	}
 	answerOf(t, probedOrders(t, "camel,jvm", "1/1", ""), "resource_status", about, &answer)
-	if answer.Probes == nil || answer.Probes.Active || !strings.Contains(answer.Probes.Note, "c-health") {
+	if answer.Probes == nil || answer.Probes.Active || !strings.Contains(answer.Probes.Note, "apply it again") {
 		t.Errorf("off: %+v", answer.Probes)
 	}
 	answer.Probes = nil

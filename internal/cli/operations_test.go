@@ -204,15 +204,27 @@ const ordersCapacities = "/platform/v1/integrations/a1/envs/nabc/components/orde
 
 func TestScaleKeepsTheSettingsItIsNotGiven(t *testing.T) {
 	api := running(t)
-	api.answers["GET "+ordersCapacities] = `{"capacities":[{"capacity":"c-compute-resource","enabled":true,"settings":{"limitMemory":"2Gi","replicas":1}}]}`
+	api.answers["GET "+ordersCapacities] = `{"capacities":[{"capacity":"c-compute-resource","enabled":true,"settings":{"limitMemory":"2Gi","replicas":1}},{"capacity":"c-scale","enabled":true,"settings":{"minAvailable":"50%"}}]}`
 	out, err := runWith(t, observedDeps(api), "integration", "scale", "orders", "--instances", "3", "--memory", "1Gi")
 	if err != nil {
 		t.Fatal(out, err)
 	}
-	put := api.last("PUT")
-	sent, _ := json.Marshal(put.body["properties"])
-	if put.path != ordersCapacities+"/c-compute-resource" || string(sent) != `{"limitMemory":"2Gi","replicas":3,"requestMemory":"1Gi"}` {
-		t.Errorf("%s %s", put.path, sent)
+	want := map[string]string{
+		"c-compute-resource": `{"limitMemory":"2Gi","requestMemory":"1Gi"}`,
+		"c-scale":            `{"minAvailable":"50%","replicas":3}`,
+	}
+	for _, call := range api.calls {
+		if call.method != "PUT" {
+			continue
+		}
+		capacity := strings.TrimPrefix(call.path, ordersCapacities+"/")
+		if sent, _ := json.Marshal(call.body["properties"]); string(sent) != want[capacity] {
+			t.Errorf("%s %s", capacity, sent)
+		}
+		delete(want, capacity)
+	}
+	if len(want) != 0 {
+		t.Errorf("not written: %v", want)
 	}
 }
 

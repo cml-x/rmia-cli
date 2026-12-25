@@ -23,7 +23,7 @@ type scaling struct {
 }
 
 var scalings = map[string]scaling{
-	"integration":      {size: "c-compute-resource", limitCPU: "1", limitMemory: "512Mi", instances: "c-compute-resource"},
+	"integration":      {size: "c-compute-resource", limitCPU: "1", limitMemory: "512Mi", instances: "c-scale", auto: "c-scale"},
 	"api-gateway":      {size: "proxy-resources", limitCPU: "500m", limitMemory: "256Mi", instances: "proxy-resources", auto: "proxy-autoscale"},
 	"api-auth-gateway": {size: "auth-gateway-resources", limitCPU: "1", limitMemory: "256Mi"},
 	"stream-cluster":   {size: "cms-resources", limitCPU: "1", limitMemory: "1Gi", instances: "cms-autoscaling", auto: "cms-autoscaling"},
@@ -151,7 +151,10 @@ func newWorkloadScaleCommand(d Deps, k workloadKind) *cobra.Command {
 					for _, entry := range current.Capacities {
 						if entry.Capacity == capacity {
 							for key, value := range entry.Settings {
-								written[capacity][key] = value
+								// The size of an integration used to hold the number too: it is no longer read there.
+								if key != "replicas" || capacity == how.instances {
+									written[capacity][key] = value
+								}
 							}
 						}
 					}
@@ -187,7 +190,7 @@ func (s scaling) setByItself(capacities []capacityEntry) string {
 		if entry.Capacity != s.auto || !entry.Enabled {
 			continue
 		}
-		// That of a messaging cluster also holds a fixed number.
+		// The same capacity can also hold a fixed number.
 		if on, told := entry.Settings["autoscaling"].(bool); s.auto == s.instances && (!told || !on) {
 			return ""
 		}

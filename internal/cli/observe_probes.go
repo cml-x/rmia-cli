@@ -59,7 +59,7 @@ func (k workloadKind) readProbes(ctx context.Context, t target, v view) *probes 
 		return nil
 	}
 	if !active {
-		return &probes{Note: "Nothing checks this integration: when it hangs, it is not restarted. It is deployed with its checks unless its capacity c-health turns them off."}
+		return &probes{Note: "Nothing checks this integration: when it hangs, it is not restarted. It was deployed before every integration had its checks: apply it again to have them."}
 	}
 	p := &probes{Active: true, Result: "passing"}
 	well := map[string]bool{}
