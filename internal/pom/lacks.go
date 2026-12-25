@@ -15,7 +15,9 @@ type Need struct{ ID, From string }
 type Missing struct {
 	Dependencies []Need
 	Telemetry    []string
-	Elsewhere    bool
+	// Health tells that nothing answers the health checks of the platform.
+	Health    bool
+	Elsewhere bool
 }
 
 // telemetry sends the metrics and the traces to RMIA Observe.
@@ -23,6 +25,8 @@ var telemetry = []string{
 	quarkusGroup + ":camel-quarkus-opentelemetry2", quarkusGroup + ":camel-quarkus-micrometer",
 	"io.quarkus:quarkus-micrometer-opentelemetry",
 }
+
+const health = quarkusGroup + ":camel-quarkus-observability-services"
 
 // brings are the dependencies another one brings with it, by artifactId.
 var brings = map[string][]string{
@@ -83,6 +87,7 @@ func Lacks(root string) (Missing, error) {
 			m.Telemetry = append(m.Telemetry, id)
 		}
 	}
+	m.Health = !have[health]
 	return m, nil
 }
 

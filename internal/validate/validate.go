@@ -573,5 +573,8 @@ func (c *checker) dependencies() error {
 	if len(missing.Telemetry) > 0 {
 		c.add(Warning, pom.File, 0, "The integration would send no metrics or no traces to RMIA Observe, for want of %s", strings.Join(missing.Telemetry, ", "))
 	}
+	if missing.Health {
+		c.add(Warning, pom.File, 0, "The integration would not answer the health checks of the platform, and its deployment would fail: add camel:observability-services to the dependencies of %s, then rmia project write with --regenerate-pom", pom.Manifest)
+	}
 	return nil
 }

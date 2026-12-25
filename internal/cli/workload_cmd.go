@@ -524,7 +524,7 @@ func newWorkloadStatusCommand(d Deps, k workloadKind) *cobra.Command {
 		Short:   "Show " + k.a() + " as its page in the console shows it",
 		Long: k.longOf("Shows "+k.a()+" as its detail page in the console does, read in one call from the console:\n"+
 			"its state in the environment, the problems the platform reports, the step under way, its last\n"+
-			"revision, what is specific to it, its components, its instances (pods) and its endpoints.",
+			"revision, what is specific to it, its components, its instances (pods) and its endpoints."+aboutProbes(k),
 			k.needs(), "nothing.", "the reading; with -o json, the whole answer of the console, for agents.", "", ""),
 		Example: "  " + k.path + " status <name>\n  " + k.path + " status <name> --verbose\n  " + k.path + " status <name> -o json",
 		Args:    cobra.ExactArgs(1),
@@ -538,8 +538,15 @@ func newWorkloadStatusCommand(d Deps, k workloadKind) *cobra.Command {
 				return err
 			}
 			c, _ := d.Context.Load()
+			checks := k.readProbes(cmd.Context(), t, v)
 			w := cmd.OutOrStdout()
-			return out.print(w, raw, func() { printView(w, k, v, c.PlatformURL, verbose) })
+			return out.print(w, checks.with(raw), func() {
+				printView(w, k, v, c.PlatformURL, verbose)
+				if checks != nil {
+					fmt.Fprintln(w, "\nHealth checks")
+					checks.print(w)
+				}
+			})
 		},
 	}
 	s.bindEnv(cmd)

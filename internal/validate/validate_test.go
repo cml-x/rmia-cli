@@ -134,6 +134,13 @@ func TestWhatThePomLacks(t *testing.T) {
 	if !strings.Contains(warnings, "no metrics or no traces") {
 		t.Error(warnings)
 	}
+	if !strings.Contains(warnings, "health checks") {
+		t.Error(warnings)
+	}
+	errs, warnings = of(map[string]string{pom.File: bare, pom.Manifest: `{"dependencies": ["camel:observability-services"]}`})
+	if strings.Contains(warnings, "health checks") || !strings.Contains(warnings, "observability-services is declared in .camel.json") {
+		t.Errorf("declared, it is told once: %s %s", errs, warnings)
+	}
 	errs, warnings = of(map[string]string{pom.File: bare, pom.Manifest: `{"generatePom": false}`})
 	if errs != "" || !strings.Contains(warnings, "camel-quarkus-direct") {
 		t.Errorf("a pom.xml kept by hand: %s %s", errs, warnings)

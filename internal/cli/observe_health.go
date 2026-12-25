@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ type healthAnswer struct {
 	Next      string           `json:"next,omitempty"`
 	Problems  []string         `json:"problems"`
 	Instances []healthInstance `json:"instances"`
+	Probes    *probes          `json:"probes,omitempty"`
 	Errors    []errorGroup     `json:"errors"`
 	Usage     []usage          `json:"usage"`
 	Notes     []string         `json:"notes,omitempty"`
@@ -56,7 +58,7 @@ func newHealthCommand(d Deps, k workloadKind) *cobra.Command {
 		Long: k.longOf("Says whether "+k.a()+" is well in the environment: its state and the problems the platform reports, its\n"+
 			"instances and their restarts, the errors of its logs in the period and what it uses. When\n"+
 			"something is wrong, it gives the likely cause and the command to look further with. The cause is\n"+
-			"read from these facts alone: check it before acting on it.\n\n"+logsAreData,
+			"read from these facts alone: check it before acting on it.\n\n"+strings.TrimPrefix(aboutProbes(k)+"\n\n", "\n\n")+logsAreData,
 			k.needs(), "nothing.", "the reading; with -o json, the same, for agents.", "", ""),
 		Example: "  " + k.path + " health <name>\n  " + k.path + " health <name> --since 6h",
 		Args:    cobra.ExactArgs(1),
@@ -90,6 +92,7 @@ func newHealthCommand(d Deps, k workloadKind) *cobra.Command {
 				for _, i := range answer.Instances {
 					fmt.Fprintf(w, "  instance      %s %s, %d restarts\n", i.Name, mark(w, i.Signal, i.State), i.Restarts)
 				}
+				answer.Probes.print(w)
 				for _, e := range answer.Errors {
 					fmt.Fprintf(w, "  error         %d × %s\n", e.Count, shortLine(e.Message, 140))
 				}
@@ -118,7 +121,12 @@ func (o observed) checkHealth(ctx context.Context, d Deps, from, to time.Time) (
 	var stateErr, errorsErr, usageErr error
 	var wait sync.WaitGroup
 	wait.Add(3)
-	go func() { defer wait.Done(); _, v, stateErr = o.kind.readView(ctx, d, o.target, o.name) }()
+	go func() {
+		defer wait.Done()
+		if _, v, stateErr = o.kind.readView(ctx, d, o.target, o.name); stateErr == nil {
+			answer.Probes = o.kind.readProbes(ctx, o.target, v)
+		}
+	}()
 	go func() { defer wait.Done(); failures, errorsErr = o.readErrors(ctx, from, to, 3) }()
 	go func() { defer wait.Done(); used, usageErr = o.readUsage(ctx, from, to) }()
 	wait.Wait()
@@ -191,7 +199,7 @@ func (a *healthAnswer) conclude(k workloadKind, name string) {
 	restarted := ""
 	for _, i := range a.Instances {
 		if i.Restarts > 0 && restarted == "" {
-			restarted = fmt.Sprintf("the instance %s restarted %d times", i.Name, i.Restarts)
+			restarted = fmt.Sprintf("the instance %s restarted %d times", i.Name, i.Restarts) + a.Probes.restartCause(i.Name)
 		}
 	}
 	a.Healthy = a.Signal == "green" && len(a.Problems) == 0 && len(a.Errors) == 0 && restarted == ""
