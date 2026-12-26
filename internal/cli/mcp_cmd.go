@@ -34,6 +34,7 @@ var (
 	mcpOneSchema     = mcpserver.Arg{Name: "name", Description: "the name of the schema; without it, the levels are those of the business unit", Optional: true}
 	mcpSchemaVersion = mcpserver.Arg{Name: "version", Description: "the version, as schema_versions gives it"}
 	mcpOfProject     = mcpserver.Arg{Name: "project", Description: "the name of the project, as project_list gives it"}
+	mcpWikiPage      = mcpserver.Arg{Name: "page", Description: "the page or its title, as project_wiki_list gives it"}
 	mcpPublished     = mcpserver.Arg{Name: "schema", Description: "the name of the schema, as schema_list gives it; it needs a published version"}
 )
 
@@ -158,6 +159,11 @@ var mcpTools = []mcpserver.Entry{
 		mcpserver.Arg{Name: "to", Description: "the one to compare to; the default branch without it", Optional: true})},
 	{Command: "project releases", Toolset: mcpserver.Projects, Args: mcpArgs(mcpProject)},
 	{Command: "project release", Toolset: mcpserver.Projects, Kind: mcpserver.Write, Without: []string{"notes-file"}, Args: mcpArgs(mcpProject)},
+	{Command: "project wiki list", Toolset: mcpserver.Projects, Args: mcpArgs(mcpOfProject)},
+	{Command: "project wiki read", Toolset: mcpserver.Projects, Args: mcpArgs(mcpOfProject, mcpWikiPage)},
+	{Command: "project wiki write", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Files: []string{"file"},
+		Args: mcpArgs(mcpOfProject, mcpserver.Arg{Name: "page", Description: "the title or the page, as project_wiki_list gives it, or the title of the page to create"})},
+	{Command: "project wiki delete", Toolset: mcpserver.Projects, Kind: mcpserver.Destructive, Args: mcpArgs(mcpOfProject, mcpWikiPage)},
 	{Command: "route init", Toolset: mcpserver.Projects, Always: []string{"print"},
 		Args:        mcpArgs(mcpserver.Arg{Name: "file", Description: "the name of the file the route is meant for, such as hello.yaml: it gives the id of the route", Optional: true}),
 		Description: mcpRouteInit},
