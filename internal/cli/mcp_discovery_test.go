@@ -95,6 +95,7 @@ func TestToolSearchFindsTheToolOfATask(t *testing.T) {
 		"activate event streams":                 "service_activate",
 		"make a secret available":                "secret_distribute",
 		"cpu and memory of the environment":      "env_usage",
+		"read the wiki of a project":             "project_wiki_read",
 		"build logs":                             "build_logs",
 		"network policy rules":                   "policy_rules",
 		"send logs to a destination":             "log_destination_create",
