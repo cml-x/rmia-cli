@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -35,6 +36,7 @@ type workloadKind struct {
 	inGroup       string   // a group it can be added to (--group), or none
 	isGroup       bool     // a group: bound to environments, holding other objects
 	ofCluster     bool     // a user or a topic of a messaging cluster (--cluster)
+	ofGateway     bool     // a model or a tool server of an AI gateway, named in its settings
 	streams       bool     // needs RMIA Event Streams active in the environment
 	example       string   // settings of an example create
 	metrics       []string // the groups of metrics RMIA Observe keeps of it; none: it is not observed
@@ -43,6 +45,20 @@ type workloadKind struct {
 
 // clusterLabel ties a user or a topic to its messaging cluster.
 const clusterLabel = "cms.camelx.io/cluster"
+
+// gatewayLabel ties a model or a tool server to its AI gateway, as its setting gateway does.
+const gatewayLabel = "ai-manager/gateway"
+
+// ofAIGateway tells an AI gateway from the other gateways.
+func (k workloadKind) ofAIGateway() bool { return k.componentType == "ai-gateway" }
+
+// ownerLabel is the label that ties the objects of this kind to another one.
+func (k workloadKind) ownerLabel() string {
+	if k.ofGateway {
+		return gatewayLabel
+	}
+	return clusterLabel
+}
 
 // appState is an application of a collection with its state in the environment.
 type appState struct {
@@ -72,10 +88,11 @@ type statesAnswer struct {
 	Applications []appState `json:"applications"`
 }
 
-func (k workloadKind) listStates(ctx context.Context, t target, cluster string) (statesAnswer, error) {
+// listStates lists the applications of the kind, those of one owner when it is given.
+func (k workloadKind) listStates(ctx context.Context, t target, owner string) (statesAnswer, error) {
 	path := t.path("/platform/v1/%s/envs/%s/states", k.collection, t.env)
-	if cluster != "" {
-		path += "?labels=" + url.QueryEscape(clusterLabel+"="+cluster)
+	if owner != "" {
+		path += "?labels=" + url.QueryEscape(k.ownerLabel()+"="+owner)
 	}
 	var answer statesAnswer
 	err := t.call(ctx, http.MethodGet, path, nil, &answer)
@@ -289,7 +306,7 @@ func newWorkloadCommand(d Deps, k workloadKind) *cobra.Command {
 func newWorkloadListCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	var out outputFlag
-	var cluster string
+	var owner string
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the " + k.many + " of the environment with their state",
@@ -302,7 +319,7 @@ func newWorkloadListCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			answer, err := k.listStates(cmd.Context(), t, cluster)
+			answer, err := k.listStates(cmd.Context(), t, owner)
 			if err != nil {
 				return err
 			}
@@ -336,8 +353,12 @@ func newWorkloadListCommand(d Deps, k workloadKind) *cobra.Command {
 	s.bindEnv(cmd)
 	out.bind(cmd)
 	if k.ofCluster {
-		cmd.Flags().StringVar(&cluster, "cluster", "", "keep those of this messaging cluster")
+		cmd.Flags().StringVar(&owner, "cluster", "", "keep those of this messaging cluster")
 		cmd.Example += "\n  " + k.path + " list --cluster bus"
+	}
+	if k.ofGateway {
+		cmd.Flags().StringVar(&owner, "gateway", "", "keep those of this AI gateway, by the name of its component")
+		cmd.Example += "\n  " + k.path + " list --gateway assistants"
 	}
 	return cmd
 }
@@ -566,7 +587,12 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 		use = "create <name>"
 	}
 	text := "Creates " + k.a() + " in the environment as the console's panel does: the same checks with the same\n" +
-		"messages, the same settings, the same policies added with it."
+		"messages and the same settings"
+	if k.console == "/agent-router" {
+		text += "."
+	} else {
+		text += ", the same policies added with it."
+	}
 	if k.generated {
 		text += " Its name is generated and\ncannot be chosen, as in the console: --alias gives it a name of your own."
 	} else if k.proposed {
@@ -578,7 +604,7 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 		Long: k.longOf(text, k.needs(), "the "+k.one+" in the platform, bound to the environment.",
 			"the application and the component created.", "refused when the name is taken.",
 			k.path+" apply <name>, then "+k.path+" status <name>."),
-		Example: "  " + k.path + " create" + exampleName(k) + k.example,
+		Example: "  " + k.path + " create" + k.example,
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !k.proposed && len(args) == 0 {
@@ -661,13 +687,6 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 	}
 	apply.bind(cmd)
 	return cmd
-}
-
-func exampleName(k workloadKind) string {
-	if k.proposed {
-		return ""
-	}
-	return " <name>"
 }
 
 // workloadApply deploys an object as the Apply button of the console does.
@@ -810,13 +829,17 @@ func newWorkloadApplyCommand(d Deps, k workloadKind) *cobra.Command {
 func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	var yes bool
+	after := ""
+	if k.ofAIGateway() {
+		after = "\n\nThe instances of an AI gateway finish the calls under way: they can take up to six minutes to go."
+	}
 	cmd := &cobra.Command{
 		Use:   "recycle <name>",
 		Short: "Undeploy " + k.a() + " from the environment, keeping its settings",
 		Long: k.longOf("Undeploys "+k.a()+" from the environment, as the Undeploy entry of the console: what it runs\n"+
 			"is stopped and removed, its settings stay. When something deployed there depends on it, the topics\n"+
-			"of a cluster or the APIs of an integration, their list is given first. Nothing is undeployed\n"+
-			"without --yes.",
+			"of a cluster, the models of a provider or the APIs of an integration, their list is given first.\n"+
+			"Nothing is undeployed without --yes."+after,
 			k.needs(), "nothing deployed of it in the environment.", "a confirmation.", "safe.",
 			k.path+" apply <name> to deploy it again, or "+k.path+" delete <name> --yes."),
 		Example: "  " + k.path + " recycle <name>\n  " + k.path + " recycle <name> --yes",
@@ -851,8 +874,8 @@ func newWorkloadRecycleCommand(d Deps, k workloadKind) *cobra.Command {
 	return cmd
 }
 
-// refuseWithDependents says what stops working with an application, when something does.
-func refuseWithDependents(ctx context.Context, t target, at located) error {
+// dependentsOf names what is deployed in the environment and needs an application.
+func dependentsOf(ctx context.Context, t target, at located) ([]string, error) {
 	var answer struct {
 		Dependents []struct {
 			Name  string `json:"name"`
@@ -864,17 +887,26 @@ func refuseWithDependents(ctx context.Context, t target, at located) error {
 	var refused *platform.APIError
 	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
 		// A platform that does not know the question yet.
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("what depends on %s could not be read: %w; --yes undeploys it without the check", at.app, err)
-	}
-	if len(answer.Dependents) == 0 {
-		return nil
+		return nil, err
 	}
 	names := make([]string, 0, len(answer.Dependents))
 	for _, dependent := range answer.Dependents {
 		names = append(names, fmt.Sprintf("%s (%s)", orElseText(dependent.Alias, dependent.Name), dependent.Type))
+	}
+	return names, nil
+}
+
+// refuseWithDependents says what stops working with an application, when something does.
+func refuseWithDependents(ctx context.Context, t target, at located) error {
+	names, err := dependentsOf(ctx, t, at)
+	if err != nil {
+		return fmt.Errorf("what depends on %s could not be read: %w; --yes undeploys it without the check", at.app, err)
+	}
+	if len(names) == 0 {
+		return nil
 	}
 	return fmt.Errorf("nothing is undeployed: %d deployed objects depend on it and would stop working: %s. Confirm with --yes",
 		len(names), strings.Join(names, ", "))
@@ -928,11 +960,17 @@ func newWorkloadRollbackCommand(d Deps, k workloadKind) *cobra.Command {
 func newWorkloadDeleteCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	var yes bool
+	named := k.ofAIGateway() || k.componentType == "ai-provider"
+	left := ""
+	if named {
+		left = "\n\nWhat names it is not deleted: a model without its provider stays deployed and answers with an\n" +
+			"error. The deployed objects that still name it are listed once it is deleted."
+	}
 	cmd := &cobra.Command{
 		Use:   "delete <name>",
 		Short: "Delete " + k.a() + " that runs nowhere",
 		Long: k.longOf("Deletes "+k.a()+" with its settings. As in the console, it is refused while the "+k.one+" is\n"+
-			"deployed in an environment: recycle it from all environments first.",
+			"deployed in an environment: recycle it from all environments first."+left,
 			k.needs(), "nothing left of the "+k.one+".", "a confirmation.", "refused: it no longer exists.", ""),
 		Example: "  " + k.path + " delete <name> --yes",
 		Args:    cobra.ExactArgs(1),
@@ -948,6 +986,11 @@ func newWorkloadDeleteCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var orphans []string
+			var unread error
+			if named {
+				orphans, unread = dependentsOf(cmd.Context(), t, at)
+			}
 			if at.grouped {
 				err = t.call(cmd.Context(), http.MethodDelete, t.path("/platform/v1/%s/%s/components/%s", at.collection, at.app, at.component), nil, nil)
 			} else {
@@ -956,7 +999,14 @@ func newWorkloadDeleteCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s deleted\n", args[0])
+			w := cmd.OutOrStdout()
+			fmt.Fprintf(w, "%s deleted\n", args[0])
+			switch {
+			case unread != nil:
+				fmt.Fprintf(w, "What still names it in %s could not be read: %v\n", t.env, unread)
+			case len(orphans) > 0:
+				fmt.Fprintf(w, "Still named in %s by: %s. Change or delete them: they no longer work as they are.\n", t.env, strings.Join(orphans, ", "))
+			}
 			return nil
 		},
 	}
@@ -988,6 +1038,20 @@ func componentProperties(raw json.RawMessage) (map[string]any, error) {
 		return nil, err
 	}
 	return properties, nil
+}
+
+// withGateway keeps the label of the AI gateway in step with the setting gateway. The platform
+// replaces the labels as a whole: the others are sent back as they are.
+func withGateway(labels map[string]string, properties map[string]any) map[string]string {
+	kept := maps.Clone(labels)
+	if kept == nil {
+		kept = map[string]string{}
+	}
+	delete(kept, gatewayLabel)
+	if gateway, _ := properties["gateway"].(string); strings.TrimSpace(gateway) != "" {
+		kept[gatewayLabel] = strings.TrimSpace(gateway)
+	}
+	return kept
 }
 
 func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
@@ -1028,8 +1092,9 @@ func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 				return err
 			}
 			var current struct {
-				ComponentType string          `json:"componentType"`
-				Properties    json.RawMessage `json:"properties"`
+				ComponentType string            `json:"componentType"`
+				Properties    json.RawMessage   `json:"properties"`
+				Labels        map[string]string `json:"labels"`
 			}
 			path := t.path("/platform/v1/%s/%s/components/%s", at.collection, at.app, component)
 			if err := t.call(cmd.Context(), http.MethodGet, path, nil, &current); err != nil {
@@ -1044,6 +1109,9 @@ func newWorkloadSetCommand(d Deps, k workloadKind) *cobra.Command {
 			}
 			data, _ := json.Marshal(merged)
 			body := map[string]any{"componentType": current.ComponentType, "properties": string(data)}
+			if k.ofGateway {
+				body["labels"] = withGateway(current.Labels, merged)
+			}
 			if err := t.call(cmd.Context(), http.MethodPut, path, body, nil); err != nil {
 				return err
 			}
@@ -1153,6 +1221,11 @@ func newWorkloadCapacitySetCommand(d Deps, k workloadKind) *cobra.Command {
 			properties, err := settings.read()
 			if err != nil {
 				return err
+			}
+			if k.ofAIGateway() && args[1] == "listeners" {
+				if err := firstIsHTTP(properties["listeners"]); err != nil {
+					return err
+				}
 			}
 			at, err := k.locate(cmd.Context(), t, args[0])
 			if err != nil {

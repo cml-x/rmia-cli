@@ -57,12 +57,13 @@ rmia app show | components | resources | resource | instances | instance | endpo
          | revisions | workflow | deployments | deployment   <kind>/<name> [...]
 rmia integration|group list | status <name> | create <name> | set | apply [--last-build] | rollback <name> <revision> | recycle --yes | delete --yes
 rmia integration create <name> --routes <file>... | --project <p> --ref <tag|branch> [--apply] [--wait]
-rmia integration source <name>; rmia integration|api gateway|api auth-gateway|stream cluster scale <name>
+rmia integration source <name>; rmia integration|api gateway|api auth-gateway|stream cluster|ai gateway scale <name>
 rmia build queue | logs <integration> [--step] [--contains] [--tail]
 rmia integration capacity list <name> [--capacity] | set | reset <name> <capacity>; rmia group bind|unbind <group> <component>
 rmia api gateway|upstream|instance|auth-gateway|group <same commands>
 rmia api gateway listener list | options | add --protocol [--domain] [--certificate] [--port] [--name]   <gateway>
 rmia stream cluster|user|topic <same commands> [--cluster]
+rmia ai gateway|provider|model|tool <same commands> [--gateway]; rmia ai gateway listener list | options | add <gateway>
 rmia secret templates | template <t> | list | show | reveal | create <t> <name> --file|--stdin | set | delete --yes
 rmia secret distribute | undistribute <name> [--env]; rmia secret distributions [<name>]
 rmia project list | templates | create <name> [--template] [--no-fetch] | fetch <name> | delete <name> --yes
@@ -183,7 +184,8 @@ its message, so that the agent can correct its call.
 | `tool_call` becomes the call of the tool it names before anything else reads the request | The selection, the quota, the log and the checks of the arguments are those of a direct call, with no second list to keep |
 | `tool_search` matches words, weighed by where they stand and how rare they are, with a short list of synonyms | It answers at once, without a model or an index to keep, and always the same. The helps are in English, so are the searches |
 | A chosen list, `mcpTools` in `internal/cli/mcp_cmd.go` | Each tool takes room in the context of the agent on every request. The list holds what reads, changes and deletes an environment, its parts and its objects |
-| One tool for the same command of ten kinds, `mcpFamilies` | Integrations, groups, API objects and messaging objects share their commands. `resource_status` with a `kind` stands for ten commands; one tool each would be about 135 tools instead of 52 |
+| One tool for the same command of every kind, `mcpFamilies` | Integrations, groups, API objects, messaging objects and those of Agent Router share their commands. `resource_status` with a `kind` stands for fourteen commands; one tool each would be about 135 tools instead of 52 |
+| `gateway_listener_*` take a `kind`, `api-gateway` when none is given (`Family.Usual`) | They served API gateways alone before AI gateways came: the calls written then still work |
 | An option some kinds lack says which kinds take it | `cluster` is for `stream-user` and `stream-topic`; given for another kind, the call is refused before the command runs |
 | `--routes` takes files as a name and a content | Written to a temporary folder for the time of the call, under the name given, which sets the language of the route |
 | `secret reveal`, `create` and `set` left out | The values of a configuration do not pass through an agent; it reads templates, lists, distributes and deletes |

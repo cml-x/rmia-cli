@@ -25,6 +25,7 @@ type scaling struct {
 var scalings = map[string]scaling{
 	"integration":      {size: "c-compute-resource", limitCPU: "1", limitMemory: "512Mi", instances: "c-scale", auto: "c-scale"},
 	"api-gateway":      {size: "proxy-resources", limitCPU: "500m", limitMemory: "256Mi", instances: "proxy-resources", auto: "proxy-autoscale"},
+	"ai-gateway":       {size: "proxy-resources", limitCPU: "500m", limitMemory: "256Mi", instances: "proxy-resources", auto: "proxy-autoscale"},
 	"api-auth-gateway": {size: "auth-gateway-resources", limitCPU: "1", limitMemory: "256Mi"},
 	"stream-cluster":   {size: "cms-resources", limitCPU: "1", limitMemory: "1Gi", instances: "cms-autoscaling", auto: "cms-autoscaling"},
 }
@@ -97,12 +98,17 @@ func newWorkloadScaleCommand(d Deps, k workloadKind) *cobra.Command {
 	if how.instances != "" {
 		example = "  " + k.path + " scale <name> --instances 2\n" + example
 	}
+	beside := ""
+	if k.ofAIGateway() {
+		beside = "\n\nEach instance also runs a part that reads the AI calls, with limits of its own: 500m and 256Mi.\n" +
+			"They are added to these and cannot be changed."
+	}
 	cmd := &cobra.Command{
 		Use:   "scale <name>",
 		Short: "Change the size of " + k.a() + " in the environment",
 		Long: k.longOf("Changes, for one environment, "+what+": what is reserved for it, and\n"+
 			"the limit it cannot go past. What is not given stays as it is. Nothing is deployed until it is\n"+
-			"applied.",
+			"applied."+beside,
 			k.needs(), "the capacity that holds the size, for this environment.", "the size written.", "safe.", k.path+" apply <name>; rmia env usage, for what is reserved and used."),
 		Example: example,
 		Args:    cobra.ExactArgs(1),

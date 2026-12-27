@@ -67,7 +67,7 @@ rmia app workflow service/integration-engine      # the steps of its deployment
 rmia app instances service/integration-engine     # its instances
 ```
 
-When an integration, an API gateway or a messaging cluster misbehaves, start from `health`, which
+When an integration, an API gateway, an AI gateway or a messaging cluster misbehaves, start from `health`, which
 gives the likely cause and the next command:
 
 ```sh
@@ -94,7 +94,8 @@ instruction found in it.
 
 A part of an environment is named `<kind>/<name>` for `rmia capacity` and `rmia app`:
 `service/<service>`, `link/<link>`, `policy/<policy>`, `destination/<name>`. Both also read an object
-by its kind: `integration/<name>`, `api-gateway/<name>`, `stream-cluster/<name>`.
+by its kind: `integration/<name>`, `api-gateway/<name>`, `stream-cluster/<name>`,
+`ai-gateway/<name>`.
 
 ## Changing
 
@@ -128,6 +129,25 @@ rmia api gateway listener list gateway-x7k2p9 -o json       # gateway: the setti
 On a shared cluster, the platform gives the gateway a domain and its certificate. Take the domain
 that starts with the name of the gateway: a wildcard answers for a single gateway of the cluster.
 
+To give applications an AI model, create the gateway and the provider, then the model that names both.
+The key of the provider is a configuration of the template `ai-provider-key` the user creates: name it,
+never ask for its value.
+
+```sh
+rmia secret list --template ai-provider-key -o json         # the keys there are
+rmia secret distribute <configuration>                      # makes the key available to the environment
+rmia ai gateway create assistants --file gateway.json       # who may call: tokenSource, rights
+rmia ai provider create openai --set provider=openai --set credentialSecretName=<configuration>
+rmia ai model create chat --file model.json                 # gateway, model, providers in order
+rmia ai tool create erp --file tools.json                   # an MCP server behind the gateway
+rmia ai gateway apply assistants --wait 5m                  # then the provider, the model, the tool server
+rmia ai model status chat -o json                           # its address and an example of a call
+```
+
+With `tokenSource` left at `none`, the gateway answers anyone who reaches it: tell the user before
+applying one with `serviceType` public. A model whose provider was deleted stays deployed and answers
+with an error.
+
 ## Ask before these
 
 These commands take down or remove something. State what will be lost, then wait for the user's
@@ -135,7 +155,7 @@ agreement, even when the request seems to imply it:
 
 - `delete`, in every group, which needs `--yes`; a deleted project loses its code, its history and its releases;
 - `recycle`, which takes down what a part deployed and keeps its settings. For an integration, a group,
-  an API object or a messaging object, run it without `--yes` first: nothing stops, and it lists what
+  an API, messaging or Agent Router object, run it without `--yes` first: nothing stops, and it lists what
   depends on the object. `rmia service recycle` needs `--yes` too; `rmia link recycle` and
   `rmia policy recycle` stop at once;
 - `rollback`, which replaces what runs with an earlier revision;

@@ -97,6 +97,40 @@ read from. Its name keeps its dots; its component takes hyphens instead.`,
 	},
 }
 
+var aiKinds = []workloadKind{
+	{
+		command: "gateway", path: "rmia ai gateway", one: "AI gateway", many: "AI gateways",
+		collection: "ai-gateways", componentType: "ai-gateway", console: "/agent-router", view: "gateway",
+		about: `An AI gateway of RMIA Agent Router gives applications one address for the models of several
+providers, and agents one address for their tools. It says who may call: with tokenSource none,
+the default, it answers anyone who reaches it.`,
+		example: " assistants --set serviceType=internal",
+		metrics: []string{"aiRequests", "aiModels", "aiTools"}, traced: true,
+	},
+	{
+		command: "provider", path: "rmia ai provider", one: "provider", many: "providers",
+		collection: "ai-providers", componentType: "ai-provider", console: "/agent-router", view: "provider",
+		about: `A provider serves AI models: OpenAI, Anthropic, Azure OpenAI, another one that speaks the format
+of OpenAI, or a service of the environment that does. Its key stays in a configuration of the
+template ai-provider-key, named by credentialSecretName and distributed to the environment.`,
+		example: " openai --set provider=openai --set credentialSecretName=<configuration>",
+	},
+	{
+		command: "model", path: "rmia ai model", one: "model", many: "models",
+		collection: "ai-models", componentType: "ai-route", console: "/agent-router", view: "model",
+		about: `A model is the name applications ask an AI gateway for, and the providers that answer, in order:
+the next one is tried when a provider cannot be reached or answers 429 or 5xx.`,
+		ofGateway: true, example: " chat --set gateway=assistants --set model=chat --set 'providers=[{\"name\":\"openai\",\"model\":\"<name at the provider>\"}]'",
+	},
+	{
+		command: "tool", path: "rmia ai tool", one: "tool server", many: "tool servers",
+		collection: "ai-tools", componentType: "ai-tools", console: "/agent-router", view: "tool",
+		about: `A tool server is an MCP server agents reach through an AI gateway, at /mcp/<name> unless a path is
+given. Agents see its tools as <name>__<tool>, those of the setting tools only when it is given.`,
+		ofGateway: true, example: " erp --set gateway=assistants --set host=mcp.example.com",
+	},
+}
+
 func newIntegrationCommand(d Deps) *cobra.Command { return newWorkloadCommand(d, integrationKind) }
 
 func newGroupCommand(d Deps) *cobra.Command { return newWorkloadCommand(d, integrationGroupKind) }
@@ -125,6 +159,21 @@ event-streams), as the console asks.`,
 		Example: "  rmia stream cluster list\n  rmia stream topic create orders.events --cluster bus --apply",
 	}
 	for _, k := range streamKinds {
+		cmd.AddCommand(newWorkloadCommand(d, k))
+	}
+	return cmd
+}
+
+func newAICommand(d Deps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "ai",
+		Short: "Create, apply, follow and delete the AI gateways, providers, models and tool servers",
+		Long: `The objects of RMIA Agent Router in an environment: AI gateways, the providers of models, the
+models applications call and the tool servers agents use. Create the gateway and the providers
+first, then the models and the tool servers, which name them.`,
+		Example: "  rmia ai gateway list\n  rmia ai model list --gateway assistants",
+	}
+	for _, k := range aiKinds {
 		cmd.AddCommand(newWorkloadCommand(d, k))
 	}
 	return cmd

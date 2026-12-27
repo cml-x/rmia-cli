@@ -118,8 +118,8 @@ func newEnvEventsCommand(d Deps) *cobra.Command {
 		Short: "List what happened lately to what runs in the environment",
 		Long: `Lists the events of the instances of the environment, the latest first: started, stopped and
 started again, out of memory, waiting for capacity, image not found, probe failed. They cover the
-integrations, the API gateways, the auth gateways, the messaging clusters, the services of the
-environment and the builds under way.
+integrations, the API gateways, the auth gateways, the AI gateways, the messaging clusters, the
+services of the environment and the builds under way.
 
 The cluster keeps an event for about an hour, whatever --since asks. How a container stopped the
 last time is kept as long as its instance: a longer --since finds it.

@@ -39,11 +39,15 @@ func newTracesCommand(d Deps, k workloadKind) *cobra.Command {
 	var cursor string
 	limit := 20
 	p := period{usual: defaultWindow}
+	masks := ""
+	if k.ofAIGateway() {
+		masks = " The questions\nand the answers of the models are not kept in them."
+	}
 	cmd := &cobra.Command{
 		Use:   "traces <name>",
 		Short: "Find the traces of the calls " + k.a() + " handled",
 		Long: k.longOf("Finds the traces "+k.a()+" took part in, the latest first: a trace follows one call through what\n"+
-			"handled it, with the time each step took.",
+			"handled it, with the time each step took."+masks,
 			k.needs(), "nothing.", "one line per trace; with -o json, the same, and nextCursor when others are left.", "",
 			"rmia trace show <trace>."),
 		Example: "  " + k.path + " traces <name>\n  " + k.path + " traces <name> --since 1h --errors\n  " + k.path + " traces <name> --longer 2s",
@@ -178,8 +182,8 @@ func newTraceCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "trace",
 		Short: "Follow one call through the integrations and the gateways that handled it",
-		Long: `Shows a trace kept by RMIA Observe. rmia integration traces and rmia api gateway traces find them, and
-the lines of the logs carry the trace they belong to.`,
+		Long: `Shows a trace kept by RMIA Observe. rmia integration traces, rmia api gateway traces and rmia ai
+gateway traces find them, and the lines of the logs carry the trace they belong to.`,
 		Example: "  rmia trace show 4bf92f3577b34da6a3ce929d0e0e4736",
 	}
 	cmd.AddCommand(newTraceShowCommand(d))

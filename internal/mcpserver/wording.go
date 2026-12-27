@@ -196,7 +196,7 @@ func (c commands) named(text string) (string, []mention) {
 		}
 		rest = rest[used:]
 		var values []string
-		if cmd.tool.kinds != "" {
+		if cmd.tool.kinds != "" && cmd.member.value != cmd.tool.usual {
 			values = append(values, kindProperty+" "+cmd.member.value)
 		}
 		for _, a := range cmd.tool.args {
