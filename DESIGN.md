@@ -126,7 +126,9 @@ that hold a copy of a schema: the helps say so where it matters.
 
 `--regenerate-pom` finds the dependencies with `internal/pom`, a port of the inspection of
 `@orsetra/camel-pom-gen`, which the Web IDE uses, on the same catalog file
-(`camel-catalog-3.15.3.yaml`). A change of the inspection or of the catalog goes in both. Both edit
+(`camel-catalog-3.39.1.yaml`), which `scripts/generate-catalog.py` of that package makes from the
+version of the Quarkus platform of `internal/pom/template.xml`. A change of the inspection or of the
+catalog goes in both. A component the catalog does not have is named, not left out in silence. Both edit
 the `pom.xml` in place and keep a component that no route names, since Java code, an endpoint
 option or a stylesheet may need it; `--prune-pom` removes it, in the CLI only. A project without
 `.camel.json` gets the one of `internal/pom/camel.json`, with the dependencies of the template

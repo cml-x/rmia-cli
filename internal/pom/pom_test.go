@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestRoutesGiveTheDependencies(t *testing.T) {
 		{"r.xml", `<routes><route><from uri="timer:t"/><unmarshal><csv/></unmarshal><kamelet name="my-sink"/></route></routes>`, quarkus("timer", "csv", "kamelet", "xml-io-dsl")},
 		{"R.java", `from("timer:t").unmarshal().csv().filter(xpath("/a")).to("kafka:x");`, quarkus("timer", "csv", "xpath", "kafka", "java-joor-dsl")},
 	} {
-		got := c.inspect(tc.name, tc.source)
+		got, _ := c.inspect(tc.name, tc.source)
 		for _, want := range tc.want {
 			if !slices.Contains(got, want) {
 				t.Errorf("%s lacks %s: %v", tc.name, want, got)
@@ -78,10 +79,52 @@ func TestRoutesGiveTheDependencies(t *testing.T) {
 		}
 	}
 	options := "- from:\n    uri: kamelet:source\n    parameters:\n      log: true\n      jsonpath: x\n"
+	got, _ := c.inspect("options.yaml", options)
 	for _, not := range quarkus("log", "jsonpath") {
-		if slices.Contains(c.inspect("options.yaml", options), not) {
+		if slices.Contains(got, not) {
 			t.Errorf("an option of an endpoint is not a step: %s", not)
 		}
+	}
+}
+
+// The catalog is that of the version the projects are built with: an older one leaves out the
+// components that came since, and names some that are gone.
+func TestCatalogIsTheOneOfTheTemplate(t *testing.T) {
+	versions := regexp.MustCompile(`(?s)<groupId>io\.quarkus[^<]*</groupId>\s*<artifactId>[^<]+</artifactId>\s*<version>(\d+\.\d+\.\d+)</version>`).FindAllStringSubmatch(template, -1)
+	for _, v := range versions {
+		if !strings.Contains(string(catalogYAML), "camel.apache.org/runtime.version: "+v[1]+"\n") {
+			t.Errorf("the template is built with %s, the catalog is another one", v[1])
+		}
+	}
+	if len(versions) == 0 {
+		t.Error("the template names no version")
+	}
+	for _, scheme := range []string{"ai-tool", "openai", "kafka"} {
+		if !KnowsComponent(scheme) {
+			t.Errorf("%s is not known", scheme)
+		}
+	}
+}
+
+func TestRegenerateNamesUnknownComponents(t *testing.T) {
+	root := t.TempDir()
+	routes := filepath.Join(root, "src", "main", "resources", "routes")
+	if err := os.MkdirAll(routes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := "- from:\n    uri: ai-tool:status\n    steps:\n      - to: acme-queue:out\n      - to: \"{{target}}\"\n"
+	if err := os.WriteFile(filepath.Join(routes, "a.camel.yaml"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Regenerate(root, "acme", "orders", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"acme-queue (src/main/resources/routes/a.camel.yaml)"}; !slices.Equal(res.Unknown, want) {
+		t.Errorf("unknown: %v", res.Unknown)
+	}
+	if !strings.Contains(string(res.Content), "camel-quarkus-ai-tool") {
+		t.Error("the pom.xml lacks camel-quarkus-ai-tool")
 	}
 }
 
@@ -163,12 +206,12 @@ func TestOnlyTheDependenciesOfAPomChange(t *testing.T) {
 func TestAPomWithoutDependencies(t *testing.T) {
 	for _, body := range []string{"  <dependencies/>\n", "  <dependencies>\n  </dependencies>\n", ""} {
 		root := project(t, map[string]string{
-			Manifest:                      "{}",
-			File:                          "<project>\n" + body + "  <build>\n  </build>\n</project>\n",
-			"src/main/resources/r.groovy": "x",
+			Manifest:                   "{}",
+			File:                       "<project>\n" + body + "  <build>\n  </build>\n</project>\n",
+			"src/main/resources/r.xml": "<routes/>",
 		})
 		want := "<project>\n  <dependencies>\n    <dependency>\n      <groupId>org.apache.camel.quarkus</groupId>\n" +
-			"      <artifactId>camel-quarkus-groovy-dsl</artifactId>\n    </dependency>\n  </dependencies>\n  <build>\n  </build>\n</project>\n"
+			"      <artifactId>camel-quarkus-xml-io-dsl</artifactId>\n    </dependency>\n  </dependencies>\n  <build>\n  </build>\n</project>\n"
 		if got := string(regenerate(t, root, false).Content); got != want {
 			t.Errorf("%q gives\n%s", body, got)
 		}

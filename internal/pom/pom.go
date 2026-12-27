@@ -39,11 +39,13 @@ var manifestTemplate string
 // Result is a pom.xml regenerated. Added and Unused are groupId:artifactId. Unused are the
 // components of Camel that neither a route nor .camel.json names, removed only when pruning: code,
 // an option or a stylesheet may still need them. Ignored are the declarations of .camel.json that
-// are left to write by hand. Manifest is the .camel.json to add to a project that has none.
+// are left to write by hand, Unknown the components, with their file, whose dependency is not known.
+// Manifest is the .camel.json to add to a project that has none.
 type Result struct {
-	Content, Manifest      []byte
-	Changed                bool
-	Added, Unused, Ignored []string
+	Content, Manifest []byte
+	Changed           bool
+	Added, Unused     []string
+	Ignored, Unknown  []string
 }
 
 type dependency struct {
@@ -70,11 +72,11 @@ func Regenerate(root, groupID, artifactID string, prune bool) (Result, error) {
 	} else if err != nil {
 		return Result{}, err
 	}
-	wanted, ignored, err := c.wanted(root, data)
+	wanted, left, err := c.wanted(root, data)
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{Ignored: ignored, Manifest: added}
+	res := Result{Ignored: left.ignored, Unknown: left.unknown, Manifest: added}
 
 	before, err := os.ReadFile(filepath.Join(root, File))
 	if errors.Is(err, os.ErrNotExist) {
@@ -97,8 +99,12 @@ func Regenerate(root, groupID, artifactID string, prune bool) (Result, error) {
 	return res, err
 }
 
+// leftOut is what no dependency was found for.
+type leftOut struct{ ignored, unknown []string }
+
 // wanted lists what the sources use and what .camel.json declares.
-func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, error) {
+func (c *catalog) wanted(root string, manifest []byte) ([]dependency, leftOut, error) {
+	var left leftOut
 	byID := map[string]dependency{}
 	add := func(id, version, from string) {
 		group, name, _ := strings.Cut(id, ":")
@@ -113,13 +119,12 @@ func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, 
 
 	declared, err := readManifest(manifest)
 	if err != nil {
-		return nil, nil, err
+		return nil, left, err
 	}
-	var ignored []string
 	for _, d := range declared {
 		id, version, ok := coordinatesOf(d)
 		if !ok {
-			ignored = append(ignored, d)
+			left.ignored = append(left.ignored, d)
 			continue
 		}
 		add(id, version, Manifest)
@@ -146,13 +151,17 @@ func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, 
 				return err
 			}
 			rel, _ := filepath.Rel(root, p)
-			for _, id := range c.inspect(p, string(source)) {
+			deps, unknown := c.inspect(p, string(source))
+			for _, id := range deps {
 				add(id, "", filepath.ToSlash(rel))
+			}
+			for _, scheme := range unknown {
+				left.unknown = append(left.unknown, scheme+" ("+filepath.ToSlash(rel)+")")
 			}
 			return nil
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, left, err
 		}
 	}
 
@@ -161,7 +170,7 @@ func (c *catalog) wanted(root string, manifest []byte) ([]dependency, []string, 
 		out = append(out, d)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id() < out[j].id() })
-	return out, ignored, nil
+	return out, left, nil
 }
 
 func readManifest(data []byte) ([]string, error) {
