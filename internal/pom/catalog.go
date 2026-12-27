@@ -9,9 +9,9 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// The catalog of Camel K 2.11, as @orsetra/camel-pom-gen bundles it.
+// The catalog of the version of template.xml, which the generator of @orsetra/camel-pom-gen makes.
 //
-//go:embed camel-catalog-3.15.3.yaml
+//go:embed camel-catalog-3.39.1.yaml
 var catalogYAML []byte
 
 type coordinates struct {

@@ -221,6 +221,7 @@ func refreshPom(root, businessUnit, proj string, prune, dryRun bool, w io.Writer
 		list("  named by no route, kept (--prune-pom removes them)", res.Unused)
 	}
 	list("  to write by hand, from .camel.json", res.Ignored)
+	list("  not in the catalog of Camel, add their dependency by hand", res.Unknown)
 	return res, nil
 }
 

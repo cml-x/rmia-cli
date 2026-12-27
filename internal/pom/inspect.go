@@ -2,6 +2,7 @@ package pom
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -110,8 +111,9 @@ func languageOf(name string) string {
 	return ""
 }
 
-// inspect gives the dependencies of a source, as groupId:artifactId.
-func (c *catalog) inspect(name, text string) []string {
+// inspect gives the dependencies of a source, as groupId:artifactId, and the components it uses that
+// the catalog does not have: those bring no dependency.
+func (c *catalog) inspect(name, text string) (deps, unknown []string) {
 	language := languageOf(name)
 	var f found
 	switch language {
@@ -125,19 +127,16 @@ func (c *catalog) inspect(name, text string) []string {
 		}
 	case "xml":
 		f = c.inspectXML(text)
-	case "":
-		return nil
 	default:
-		return []string{c.loaders[language]}
+		return nil, nil
 	}
 
-	deps := c.resolve(f, text)
+	deps, unknown = c.resolve(f, text)
 	// Without the DSL that reads it, a route is never loaded, and nothing says so.
-	return append(deps, c.loaders[language])
+	return append(deps, c.loaders[language]), unknown
 }
 
-func (c *catalog) resolve(f found, text string) []string {
-	var deps []string
+func (c *catalog) resolve(f found, text string) (deps, unknown []string) {
 	add := func(a *artifact) {
 		if a == nil || a.isCore() {
 			return
@@ -153,7 +152,11 @@ func (c *catalog) resolve(f found, text string) []string {
 		if strings.Contains(scheme, "{{") || strings.Contains(scheme, "${") {
 			continue
 		}
-		add(c.component(scheme))
+		a := c.component(scheme)
+		if a == nil && !slices.Contains(unknown, scheme) {
+			unknown = append(unknown, scheme)
+		}
+		add(a)
 		if parts := strings.Split(uri, ":"); scheme == "dataformat" && len(parts) >= 3 {
 			add(c.formats[parts[1]])
 		}
@@ -184,7 +187,7 @@ func (c *catalog) resolve(f found, text string) []string {
 	for _, t := range f.types {
 		add(c.types[t])
 	}
-	return deps
+	return deps, unknown
 }
 
 func schemeOf(uri string) string {
