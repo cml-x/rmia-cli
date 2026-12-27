@@ -166,7 +166,7 @@ func (o observed) readUsage(ctx context.Context, from, to time.Time) ([]usage, e
 	var used []usage
 	var failed error
 	for _, group := range o.kind.metrics {
-		if group != "jvm" && group != "http" {
+		if group != "jvm" && group != "http" && group != "aiRequests" {
 			continue
 		}
 		read, err := o.readGroup(ctx, group, "", from, to)

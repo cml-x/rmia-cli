@@ -74,13 +74,16 @@ func (e Entry) Name() string {
 // of an integration, of an API gateway and of a topic. The input says which kind is meant.
 type Family struct {
 	// Toolset is the group of the tool, or Common.
-	Toolset                  Toolset
+	Toolset Toolset
+	// Title and Description are those of the command of the first member when they are left out.
 	Name, Title, Description string
 	Kind                     Kind
 	// KindDescription says what each kind is.
 	KindDescription string
-	Args            []Arg
-	Files           []string
+	// Usual is the kind meant when the call gives none; without it, the kind is needed.
+	Usual string
+	Args  []Arg
+	Files []string
 	// Without are the options of the commands the tool does not offer.
 	Without []string
 	Members []Member
@@ -186,7 +189,9 @@ type tool struct {
 	without                  map[string]bool
 	always                   []string
 	// kinds describes the kind property of a family; empty for a tool of one command.
-	kinds   string
+	kinds string
+	// usual is the kind of a call that gives none.
+	usual   string
 	members []*member
 	// properties are the options of the members, in the order they first appear.
 	properties []property
@@ -220,31 +225,45 @@ func toolOfEntry(tree *cobra.Command, e Entry) (*tool, error) {
 			return nil, fmt.Errorf("mcp tool %q: %s is not an option without a value of the command", e.Command, name)
 		}
 	}
-	t.title, t.description = cmd.Short, cmd.Short
+	t.title, t.description = helpOf(cmd)
 	if e.Description != "" {
 		t.title, t.description = firstLine(e.Description), e.Description
-	} else if strings.TrimSpace(cmd.Long) != "" {
-		t.description += "\n\n" + cmd.Long
 	}
 	return t, t.checkFiles()
+}
+
+// helpOf gives the title and the description of a tool as the help of its command.
+func helpOf(cmd *cobra.Command) (title, description string) {
+	if strings.TrimSpace(cmd.Long) == "" {
+		return cmd.Short, cmd.Short
+	}
+	return cmd.Short, cmd.Short + "\n\n" + cmd.Long
 }
 
 func toolOfFamily(tree *cobra.Command, f Family) (*tool, error) {
 	t := &tool{
 		toolset: f.Toolset, name: f.Name, title: f.Title, description: f.Title + "\n\n" + f.Description,
-		kind: f.Kind, args: f.Args, files: setOf(f.Files), kinds: f.KindDescription, without: setOf(f.Without),
+		kind: f.Kind, args: f.Args, files: setOf(f.Files), kinds: f.KindDescription, usual: f.Usual, without: setOf(f.Without),
 	}
 	if len(f.Members) == 0 || strings.TrimSpace(f.KindDescription) == "" {
 		return nil, fmt.Errorf("mcp tool %q: a family has members and says what its kinds are", f.Name)
 	}
-	for _, m := range f.Members {
+	known := f.Usual == ""
+	for i, m := range f.Members {
 		cmd, err := t.add(tree, m)
 		if err != nil {
 			return nil, err
 		}
+		if i == 0 && f.Description == "" {
+			t.title, t.description = helpOf(cmd)
+		}
+		known = known || m.Value == f.Usual
 		if _, taken := positionals(cmd.Use); taken != len(f.Args) {
 			return nil, fmt.Errorf("mcp tool %q: %s takes %d arguments, the tool names %d", f.Name, m.Command, taken, len(f.Args))
 		}
+	}
+	if !known {
+		return nil, fmt.Errorf("mcp tool %q: the usual kind %q is none of its kinds", f.Name, f.Usual)
 	}
 	return t, t.checkFiles()
 }
@@ -358,8 +377,13 @@ func (t *tool) definition() *mcp.Tool {
 		for _, m := range t.members {
 			values = append(values, m.value)
 		}
-		properties[kindProperty] = map[string]any{"type": "string", "enum": values, "description": t.kinds}
-		required = append(required, kindProperty)
+		kind := map[string]any{"type": "string", "enum": values, "description": t.kinds}
+		properties[kindProperty] = kind
+		if t.usual == "" {
+			required = append(required, kindProperty)
+		} else {
+			kind["default"] = t.usual
+		}
 	}
 	for _, a := range t.args {
 		properties[a.Name] = map[string]any{"type": "string", "description": a.Description}
@@ -482,6 +506,9 @@ func (t *tool) member(input map[string]any) (*member, error) {
 		return t.members[0], nil
 	}
 	value, _ := input[kindProperty].(string)
+	if input[kindProperty] == nil {
+		value = t.usual
+	}
 	values := make([]string, 0, len(t.members))
 	for _, m := range t.members {
 		if m.value == value {

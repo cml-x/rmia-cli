@@ -62,12 +62,13 @@ rmia cluster enable otel --cluster paris-1
 | `rmia service`, `rmia link`, `rmia policy`, `rmia log` | Activate, apply, follow, recycle and delete the parts of an environment, as its pages in the console |
 | `rmia capacity` | List, enable and disable the capacities of a part, with the fields of their forms |
 | `rmia app` | Read the KubeVela application behind a part: state, components, resources, pods, endpoints, revisions, workflow, deployments |
-| `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply`. `apply --last-build` starts the last image built again without building, and `rollback <name> <revision>` puts back an earlier revision. `source` shows the routes deployed, and `scale` changes the number of instances, the CPU and the memory (also for `api gateway`, `api auth-gateway` and `stream cluster`). `status` shows the page of the console, its details in words and tables; `--verbose` adds the conditions one by one and what a diagnosis needs |
+| `rmia integration`, `rmia group` | List, read, create, change, apply, recycle and delete the integrations and integration groups, as the Runtime pages do. `create` takes routes inline (`--routes`, repeatable) or a project at a tag or branch (`--project`, `--ref`) and applies with `--apply`. `apply --last-build` starts the last image built again without building, and `rollback <name> <revision>` puts back an earlier revision. `source` shows the routes deployed, and `scale` changes the number of instances, the CPU and the memory (also for `api gateway`, `api auth-gateway`, `ai gateway` and `stream cluster`). `status` shows the page of the console, its details in words and tables; `--verbose` adds the conditions one by one and what a diagnosis needs |
 | `rmia integration\|api gateway\|stream cluster` `health\|logs\|errors\|metric` | What RMIA Observe keeps of one object of the environment: `health` sums up its state, its errors and the likely cause; `logs` reads its lines, also those of an instance that is gone (`--previous`) or around a time (`--around`); `errors` groups them; `metric list` and `metric show` read its metrics. The last 24 hours unless `--since` says otherwise, 7 days at most. Passwords, tokens and keys are masked |
 | `rmia integration routes`, `rmia integration\|api gateway traces`, `rmia trace show` | The Camel routes of a running integration with their messages, failures and mean time; the traces of the calls handled, and the steps of one |
 | `rmia api gateway\|upstream\|instance\|auth-gateway\|group` | The same commands for the objects of API Manager, with the policies the console adds on creation |
 | `rmia api gateway listener` | `options` gives the domains and the certificates an access point can use, those of the platform included on a shared cluster; `add` adds one beside those of the gateway; `list` gives how an API instance reaches each |
 | `rmia stream cluster\|user\|topic` | The same commands for RMIA Event Streams, refused while it is not active in the environment |
+| `rmia ai gateway\|provider\|model\|tool` | The same commands for the objects of RMIA Agent Router: the AI gateways, the providers of models, the models applications call and the tool servers agents use. `list --gateway` keeps the models or the tool servers of one gateway; `ai gateway` also has `listener`, `scale`, `health`, `logs`, `errors`, `metric` and `traces`. The key of a provider stays in a configuration, named in its settings |
 | `rmia secret` | Templates, configurations and their distributions in Secret Manager. Values come from `--file` or `--stdin`, never from the command line; `distribute` sends a configuration to every target of the environment |
 | `rmia project` | List the projects and templates of the business unit, create a project and write its files here, fetch one, choose the Git source |
 | `rmia project files`, `rmia project read`, `rmia project write` | List, read and change the files of a project in its repository, without a local copy; `write` puts `--file <path>=<file>`, `--move <old>=<new>` and `--remove <path>` in one commit |
@@ -125,7 +126,7 @@ tells it how: check the session with `rmia whoami`, learn each command from its 
 `skills/rmia` into `~/.claude/skills/`, or into `.claude/skills/` of a repository.
 
 An agent without a shell reaches the same commands through the Model Context Protocol. Its
-application starts `rmia mcp serve`, which serves the commands as 117 tools over the standard input
+application starts `rmia mcp serve`, which serves the commands as 124 tools over the standard input
 and output, with the session of `rmia login`:
 
 ```json
@@ -134,7 +135,7 @@ and output, with the session of `rmia login`:
 
 A tool is one command, named after it (`service_status` for `rmia service status`), described by
 the help of the command and answering what `-o json` prints. The integrations, the objects of API
-Manager and those of RMIA Event Streams share their tools: `resource_status` takes a `kind`, such
+Manager, of RMIA Event Streams and of RMIA Agent Router share their tools: `resource_status` takes a `kind`, such
 as `integration` or `stream-topic`. A tool that deletes or undeploys is marked as destructive, so
 that the application can ask first. The commands of `rmia remote`, which open an SSH access
 to a server, and `cluster create` are never served to an agent.
@@ -146,7 +147,7 @@ groups named, separated by commas, and all of them without it:
 |---|---|
 | `/mcp` | All of them |
 | `/mcp?toolsets=projects` | The code of the projects: files, releases, templates, the Camel catalog, and the schemas they use |
-| `/mcp?toolsets=operations` | What runs in an environment: integrations, API objects, messaging objects, configurations |
+| `/mcp?toolsets=operations` | What runs in an environment: integrations, API objects, messaging objects, AI gateways with their models and tool servers, configurations |
 | `/mcp?toolsets=infra` | The environments themselves: clusters, targets, services, capacities, links, policies, log routing |
 
 `readonly=true` keeps only the tools that read. A client that drops the parameters of an address

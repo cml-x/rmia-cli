@@ -30,7 +30,7 @@ func workloadParts() []string {
 
 func partKinds() []workloadKind {
 	kinds := []workloadKind{integrationKind}
-	for _, k := range slices.Concat(apiKinds, streamKinds) {
+	for _, k := range slices.Concat(apiKinds, streamKinds, aiKinds) {
 		if !k.isGroup {
 			kinds = append(kinds, k)
 		}
@@ -171,7 +171,8 @@ const capacityParts = `The part is given as <kind>/<name>:
 const capacityReadParts = capacityParts + `
   integration/<name>       an integration
   api-gateway/<name>       an object of API Manager; also api-upstream, api-instance, api-auth-gateway
-  stream-cluster/<name>    an object of Event Streams; also stream-user, stream-topic`
+  stream-cluster/<name>    an object of Event Streams; also stream-user, stream-topic
+  ai-gateway/<name>        an object of Agent Router; also ai-provider, ai-model, ai-tool`
 
 func newCapacityCommand(d Deps) *cobra.Command {
 	cmd := &cobra.Command{

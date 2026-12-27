@@ -102,6 +102,11 @@ func (o observed) logWhere(s logSearch) (string, error) {
 		if o.kind.ofAccess() {
 			text = "concat(coalesce(method, ''), ' ', coalesce(_authority, ''), coalesce(x_envoy_origin_path, ''), ' ', coalesce(response_code, ''))"
 		}
+		if o.kind.ofAIGateway() {
+			for _, name := range aiFields {
+				text = "concat(" + text + ", ' ', coalesce(" + name + ", ''))"
+			}
+		}
 		where = append(where, "strpos(lower("+text+"), "+sqlText(strings.ToLower(s.contains))+") > 0")
 	}
 	if s.pod != "" {
@@ -112,6 +117,45 @@ func (o observed) logWhere(s logSearch) (string, error) {
 		where = append(where, fmt.Sprintf("(k8s_pod_name = %s OR right(k8s_pod_name, %d) = %s)", sqlText(s.instance), len([]rune(suffix)), sqlText(suffix)))
 	}
 	return strings.Join(where, " AND "), nil
+}
+
+// aiFields are what a line of an AI gateway says more: the model asked for, the provider that
+// answered, and for an agent the tool server and its tool.
+var aiFields = []string{"gen_ai_request_model", "gen_ai_backend", "mcp_backend", "mcp_tool_name"}
+
+// aiCall says the model and its tokens, or the tool, of a call an AI gateway received. What a line
+// has not is written "-", or missing.
+func aiCall(hit map[string]any) string {
+	said := func(name string) string {
+		if value := field(hit, name); value != "-" {
+			return value
+		}
+		return ""
+	}
+	// Providers and tool servers are written <place>/<name>.
+	named := func(name string) string {
+		value := said(name)
+		return value[strings.LastIndexByte(value, '/')+1:]
+	}
+	var parts []string
+	if model := said("gen_ai_request_model"); model != "" {
+		text := "model " + model
+		if provider := named("gen_ai_backend"); provider != "" {
+			text += " from " + provider
+		}
+		parts = append(parts, text)
+		if in, out := said("gen_ai_usage_input_tokens"), said("gen_ai_usage_output_tokens"); in+out != "" {
+			parts = append(parts, fmt.Sprintf("tokens %s in, %s out", orDash(in), orDash(out)))
+		}
+	}
+	if server := named("mcp_backend"); server != "" {
+		text := "tool server " + server
+		if tool := said("mcp_tool_name"); tool != "" {
+			text += ", tool " + tool
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // levelCondition keeps the lines of a level and those worse. The calls of a gateway have the
@@ -190,6 +234,9 @@ func lineOf(hit map[string]any) logLine {
 		message = fmt.Sprintf("%s %s%s answered %s in %s ms", field(hit, "method"), field(hit, "_authority"), field(hit, "x_envoy_origin_path"), code, field(hit, "duration"))
 		if why := field(hit, "response_code_details"); why != "" && why != "via_upstream" && why != "-" {
 			message += " (" + why + ")"
+		}
+		if call := aiCall(hit); call != "" {
+			message += ", " + call
 		}
 		line.Level = map[byte]string{'5': "ERROR", '4': "WARN"}[code[0]]
 		if line.Level == "" {
@@ -348,11 +395,17 @@ func newLogsCommand(d Deps, k workloadKind) *cobra.Command {
 	var previous bool
 	limit := usualLines
 	p := period{usual: defaultWindow}
+	calls := ""
+	if k.ofAIGateway() {
+		calls = "The lines are the calls it received, with the model, the provider that answered and the tokens, or\n" +
+			"the tool server and its tool. A call to a tool is written twice. A tool that is refused leaves no\n" +
+			"line of its own: the metric toolCalls counts it.\n\n"
+	}
 	cmd := &cobra.Command{
 		Use:   "logs <name>",
 		Short: "Read the logs of " + k.a() + " in the environment",
 		Long: k.longOf("Reads the last lines "+k.a()+" wrote in the environment, from the oldest to the latest. They are kept\n"+
-			"on the platform, even when the instance that wrote them is gone.\n\n"+logsAreData,
+			"on the platform, even when the instance that wrote them is gone.\n\n"+calls+logsAreData,
 			k.needs(), "nothing.", "one line per line of log; with -o json, the lines with their time, level, instance, logger,\n"+
 				"          stack and trace, and nextCursor when older ones are left.", "",
 			k.path+" errors <name>, which groups the errors."),
@@ -572,7 +625,7 @@ func newErrorsCommand(d Deps, k workloadKind) *cobra.Command {
 		Short: "Group the errors " + k.a() + " wrote in its logs",
 		Long: k.longOf("Reads the errors in the logs of "+k.a()+" and groups those that differ only by a number or an\n"+
 			"identifier: how many, the first and the last, and the last one whole with its stack and its trace.\n"+
-			"An API gateway has no error of its own there: its calls answered 5xx are counted.\n\n"+logsAreData,
+			"A gateway has no error of its own there: its calls answered 5xx are counted.\n\n"+logsAreData,
 			k.needs(), "nothing.", "the groups, the most frequent first; with -o json, the same with the stack of an example.", "",
 			k.path+" logs <name> --around <time>, to see what came before one."),
 		Example: "  " + k.path + " errors <name>\n  " + k.path + " errors <name> --since 1h",

@@ -59,7 +59,7 @@ type envObject struct {
 
 // runningKinds are the kinds of objects that have instances.
 func runningKinds() []workloadKind {
-	return []workloadKind{integrationKind, integrationGroupKind, apiKinds[0], apiKinds[3], streamKinds[0]}
+	return []workloadKind{integrationKind, integrationGroupKind, apiKinds[0], apiKinds[3], streamKinds[0], aiKinds[0]}
 }
 
 // deployedObjects lists what is deployed in the environment among kinds. What could not be

@@ -113,9 +113,9 @@ func newEnvUsageCommand(d Deps) *cobra.Command {
 		Short: "Show the CPU and the memory reserved and used in the environment, object by object",
 		Long: `Adds up the instances of the environment: the CPU and the memory reserved for them, the limit they
 cannot go past, and what they use right now, for the whole environment and for each integration,
-API gateway, auth gateway, messaging cluster and service. An instance that has not started is
-counted in waiting. The builds under way are not counted. A container without a limit adds
-nothing to the limit.
+API gateway, auth gateway, AI gateway, messaging cluster and service. An instance that has not
+started is counted in waiting. The builds under way are not counted. A container without a limit
+adds nothing to the limit.
 
 ` + freeIsNotKnown + `
 

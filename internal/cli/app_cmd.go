@@ -21,7 +21,7 @@ var appKinds = append([]string{"service", "link", "policy", "destination", "flow
 // objectKinds are the objects by the name of their kind in a part, the one of the MCP tools.
 func objectKinds() map[string]workloadKind {
 	kinds := map[string]workloadKind{"integration-group": integrationGroupKind, "integration": integrationKind}
-	for _, k := range slices.Concat(apiKinds, streamKinds) {
+	for _, k := range slices.Concat(apiKinds, streamKinds, aiKinds) {
 		kinds[k.part()] = k
 	}
 	return kinds
@@ -39,6 +39,7 @@ const appParts = `The part is given as <kind>/<name>:
   api-gateway/<name>       an object of API Manager; also api-upstream, api-instance, api-auth-gateway,
                            api-group
   stream-cluster/<name>    an object of Event Streams; also stream-user, stream-topic
+  ai-gateway/<name>        an object of Agent Router; also ai-provider, ai-model, ai-tool
   app/<application>        any application of the environment, by its name or its alias
 
 An object that is part of a group is read with the application of its group.`

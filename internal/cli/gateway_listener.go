@@ -77,6 +77,18 @@ func (g openGateway) listeners(ctx context.Context, t target) ([]any, error) {
 	return items, err
 }
 
+// firstIsHTTP refuses, for an AI gateway, a list of access points that does not start with the one
+// it is made with: the platform would then leave the whole list aside.
+func firstIsHTTP(listeners any) error {
+	if items, _ := listeners.([]any); len(items) > 0 {
+		first, _ := items[0].(map[string]any)
+		if first["name"] == "http" && first["protocol"] == "HTTP" && fmt.Sprint(first["port"]) == "80" {
+			return nil
+		}
+	}
+	return errors.New(`the first access point of an AI gateway stays the one it is made with, {"name":"http","protocol":"HTTP","port":80}: put it first, then the others`)
+}
+
 // offeredDomain is a domain an access point can take. From is internal (the host of the gateway
 // inside the platform), gateway (registered on it) or platform.
 type offeredDomain struct {
@@ -174,6 +186,7 @@ func (g openGateway) optionsOf(ctx context.Context, t target) (listenerOptions, 
 
 // newListener is the access point asked for, checked as the form of the console does.
 type newListener struct {
+	gateway                             string // the command of the gateway, for the messages
 	name, protocol, domain, certificate string
 	port                                int
 }
@@ -220,11 +233,11 @@ func (l newListener) settings(options listenerOptions, existing []any) (map[stri
 		return listener, nil
 	}
 	if l.certificate == "" {
-		return nil, errors.New("an HTTPS access point needs a --certificate: rmia api gateway listener options lists them")
+		return nil, fmt.Errorf("an HTTPS access point needs a --certificate: %s listener options lists them", l.gateway)
 	}
 	at := slices.IndexFunc(options.Certificates, func(c offeredCertificate) bool { return c.Name == l.certificate })
 	if at < 0 {
-		return nil, fmt.Errorf("no certificate %q in the business unit: rmia api gateway listener options lists them", l.certificate)
+		return nil, fmt.Errorf("no certificate %q in the business unit: %s listener options lists them", l.certificate, l.gateway)
 	}
 	if !options.Certificates[at].Available {
 		return nil, fmt.Errorf("the certificate %s is not available in the environment: make it available with rmia secret distribute %s, then add the access point", l.certificate, l.certificate)
@@ -236,7 +249,7 @@ func (l newListener) settings(options listenerOptions, existing []any) (map[stri
 // listedListener is an access point with the settings an API instance reaches it by.
 type listedListener struct {
 	Settings map[string]any `json:"settings"`
-	Gateway  map[string]any `json:"gateway"`
+	Gateway  map[string]any `json:"gateway,omitempty"`
 }
 
 func listed(component string, listener map[string]any, publishedBy string) listedListener {
@@ -282,23 +295,39 @@ func newGatewayListenerCommand(d Deps, k workloadKind) *cobra.Command {
 		Long: `An access point (listener) is where a gateway receives calls: a protocol, a port, the domain it
 answers for and, for HTTPS, a certificate. These commands do what the Access points page of the
 gateway does. An access point is set for one environment and opens at the next apply.`,
-		Example: "  rmia api gateway listener options <gateway>\n  rmia api gateway listener add <gateway> --protocol HTTPS --domain <domain> --certificate <certificate>",
+		Example: "  " + k.path + " listener options <gateway>\n  " + k.path + " listener add <gateway> --protocol HTTPS --domain <domain> --certificate <certificate>",
 	}
 	cmd.AddCommand(newListenerListCommand(d, k), newListenerOptionsCommand(d, k), newListenerAddCommand(d, k))
 	return cmd
 }
 
+// exampleGateway is a name in the examples: the one of an API gateway is generated.
+func (k workloadKind) exampleGateway() string {
+	if k.ofAIGateway() {
+		return "assistants"
+	}
+	return "gateway-x7k2p9"
+}
+
 func newListenerListCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
 	var out outputFlag
+	short := "List the access points of a gateway, and how an API instance reaches each"
+	text := "Lists the access points of a gateway in the environment. Its JSON gives with each, as\n" +
+		"gateway, the value of the setting of that name of an API instance published on it. Read it once the\n" +
+		"gateway is deployed, for that value depends on how the cluster publishes the gateway."
+	next := "rmia api instance create, with gateway and backend as settings."
+	if k.ofAIGateway() {
+		short = "List the access points of an AI gateway"
+		text = "Lists the access points of an AI gateway in the environment. Its models and its tool servers\n" +
+			"answer on each of them."
+		next = k.path + " listener options <gateway>, before adding one."
+	}
 	cmd := &cobra.Command{
-		Use:   "list <gateway>",
-		Short: "List the access points of a gateway, and how an API instance reaches each",
-		Long: k.longOf("Lists the access points of a gateway in the environment. Its JSON gives with each, as\n"+
-			"gateway, the value of the setting of that name of an API instance published on it. Read it once the\n"+
-			"gateway is deployed, for that value depends on how the cluster publishes the gateway.",
-			k.needs(), "nothing.", "one line per access point.", "", "rmia api instance create, with gateway and backend as settings."),
-		Example: "  rmia api gateway listener list gateway-x7k2p9 -o json",
+		Use:     "list <gateway>",
+		Short:   short,
+		Long:    k.longOf(text, k.needs(), "nothing.", "one line per access point.", "", next),
+		Example: "  " + k.path + " listener list " + k.exampleGateway() + " -o json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -314,14 +343,23 @@ func newListenerListCommand(d Deps, k workloadKind) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			raw, _, err := k.readView(ctx, d, t, g.component)
-			if err != nil {
-				return err
+			publisher := ""
+			if !k.ofAIGateway() {
+				raw, _, err := k.readView(ctx, d, t, g.component)
+				if err != nil {
+					return err
+				}
+				publisher = publishedBy(raw)
 			}
 			listeners := []listedListener{}
 			for _, item := range items {
-				if listener, ok := item.(map[string]any); ok {
-					listeners = append(listeners, listed(g.component, listener, publishedBy(raw)))
+				listener, ok := item.(map[string]any)
+				switch {
+				case !ok:
+				case k.ofAIGateway():
+					listeners = append(listeners, listedListener{Settings: listener})
+				default:
+					listeners = append(listeners, listed(g.component, listener, publisher))
 				}
 			}
 			w := cmd.OutOrStdout()
@@ -354,8 +392,8 @@ func newListenerOptionsCommand(d Deps, k workloadKind) *cobra.Command {
 			"domain comes with its certificate; without one, HTTPS cannot be served under it.\n\n"+
 			"A certificate that is not available has to be distributed to the environment before use.",
 			k.needs(), "nothing.", "the domains, then the certificates.", "",
-			"rmia secret distribute <certificate> when it is not available, then\n          rmia api gateway listener add <gateway>."),
-		Example: "  rmia api gateway listener options gateway-x7k2p9",
+			"rmia secret distribute <certificate> when it is not available, then\n          "+k.path+" listener add <gateway>."),
+		Example: "  " + k.path + " listener options " + k.exampleGateway(),
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := s.inEnv(cmd.Context(), d)
@@ -399,18 +437,22 @@ func newListenerOptionsCommand(d Deps, k workloadKind) *cobra.Command {
 
 func newListenerAddCommand(d Deps, k workloadKind) *cobra.Command {
 	var s scope
-	var asked newListener
+	asked := newListener{gateway: k.path}
+	uses := "Only the APIs of the environment can use it: another choice is made with the\n" +
+		"capacity listeners of the gateway."
+	if k.ofAIGateway() {
+		uses = "The one it is made with stays the first."
+	}
 	cmd := &cobra.Command{
 		Use:   "add <gateway>",
 		Short: "Add an access point to a gateway, beside those it has",
 		Long: k.longOf("Adds an access point to a gateway in the environment; those it has stay. The domain and the\n"+
-			"certificate are among those rmia api gateway listener options lists. Without a domain, it\n"+
-			"answers for every name. A new gateway has one, http on port 80. On TLS the traffic goes on encrypted to the service, which holds the\n"+
-			"certificate. Only the APIs of the environment can use it: another choice is made with the\n"+
-			"capacity listeners of the gateway.",
+			"certificate are among those "+k.path+" listener options lists. Without a domain, it\n"+
+			"answers for every name. A new gateway has one, http on port 80. On TLS the traffic goes on\n"+
+			"encrypted to the service, which holds the certificate.\n"+uses,
 			k.needs(), "the access point, for this environment.", "a confirmation.",
-			"refused when the name is taken.", k.path+" apply <gateway>, then rmia api gateway listener list <gateway>."),
-		Example: "  rmia api gateway listener add gateway-x7k2p9 --protocol HTTPS --domain gateway-x7k2p9.eu-west-1.rmia.app --certificate eu-west-1-rmia-app\n  rmia api gateway listener add gateway-x7k2p9 --protocol HTTP",
+			"refused when the name is taken.", k.path+" apply <gateway>, then "+k.path+" listener list <gateway>."),
+		Example: "  " + k.path + " listener add " + k.exampleGateway() + " --protocol HTTPS --domain <domain> --certificate <certificate>\n  " + k.path + " listener add " + k.exampleGateway() + " --protocol HTTP --name second --port 8080",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -425,6 +467,11 @@ func newListenerAddCommand(d Deps, k workloadKind) *cobra.Command {
 			existing, err := g.listeners(ctx, t)
 			if err != nil {
 				return err
+			}
+			if k.ofAIGateway() {
+				if err := firstIsHTTP(existing); err != nil {
+					return err
+				}
 			}
 			options, err := g.optionsOf(ctx, t)
 			if err != nil {
@@ -444,7 +491,7 @@ func newListenerAddCommand(d Deps, k workloadKind) *cobra.Command {
 	}
 	s.bindEnv(cmd)
 	cmd.Flags().StringVar(&asked.protocol, "protocol", "", "HTTP, HTTPS, TLS or TCP")
-	cmd.Flags().StringVar(&asked.domain, "domain", "", "domain it answers for, among those of rmia api gateway listener options (default: every name)")
+	cmd.Flags().StringVar(&asked.domain, "domain", "", "domain it answers for, among those of "+k.path+" listener options (default: every name)")
 	cmd.Flags().StringVar(&asked.certificate, "certificate", "", "certificate of an HTTPS access point, by the name of its configuration")
 	cmd.Flags().IntVar(&asked.port, "port", 0, "port (default: 80 for HTTP, 443 for HTTPS, 8443 for TLS, 8080 for TCP)")
 	cmd.Flags().StringVar(&asked.name, "name", "", "name of the access point (default: its protocol, in lowercase)")
