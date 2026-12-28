@@ -301,10 +301,10 @@ gateway does. An access point is set for one environment and opens at the next a
 	return cmd
 }
 
-// exampleGateway is a name in the examples: the one of an API gateway is generated.
+// exampleGateway is a name in the examples: it is generated.
 func (k workloadKind) exampleGateway() string {
 	if k.ofAIGateway() {
-		return "assistants"
+		return "ai-gateway-x7k2p9"
 	}
 	return "gateway-x7k2p9"
 }

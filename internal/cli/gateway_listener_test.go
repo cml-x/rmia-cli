@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,12 +148,12 @@ func TestListenerListGivesHowAnAPIInstanceReachesIt(t *testing.T) {
 }
 
 func TestTheNameOfAGatewayIsGenerated(t *testing.T) {
-	for _, kind := range []string{"gateway", "auth-gateway"} {
+	for _, kind := range [][]string{{"api", "gateway"}, {"api", "auth-gateway"}, {"ai", "gateway"}} {
 		api := &fakeAPI{answers: map[string]string{"GET /cloud/v1/environments": envList}}
-		if _, err := runWith(t, depsWith(inProd(), api), "api", kind, "create", "edge"); err == nil || !strings.Contains(err.Error(), "generated") || api.last("POST").path != "" {
+		if _, err := runWith(t, depsWith(inProd(), api), append(slices.Clone(kind), "create", "edge")...); err == nil || !strings.Contains(err.Error(), "generated") || api.last("POST").path != "" {
 			t.Errorf("%s: %v", kind, err)
 		}
-		if _, err := runWith(t, depsWith(inProd(), api), "api", kind, "create", "--alias", "edge"); err != nil {
+		if _, err := runWith(t, depsWith(inProd(), api), append(slices.Clone(kind), "create", "--alias", "edge")...); err != nil {
 			t.Errorf("%s: %v", kind, err)
 		}
 		if body := api.last("POST").body; body["name"] != nil || body["alias"] != "edge" {
