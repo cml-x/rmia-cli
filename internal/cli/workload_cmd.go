@@ -358,7 +358,7 @@ func newWorkloadListCommand(d Deps, k workloadKind) *cobra.Command {
 	}
 	if k.ofGateway {
 		cmd.Flags().StringVar(&owner, "gateway", "", "keep those of this AI gateway, by the name of its component")
-		cmd.Example += "\n  " + k.path + " list --gateway assistants"
+		cmd.Example += "\n  " + k.path + " list --gateway ai-gateway-x7k2p9"
 	}
 	return cmd
 }
@@ -594,7 +594,7 @@ func newWorkloadCreateCommand(d Deps, k workloadKind) *cobra.Command {
 		text += ", the same policies added with it."
 	}
 	if k.generated {
-		text += " Its name is generated and\ncannot be chosen, as in the console: --alias gives it a name of your own."
+		text += " Its name is generated and\ncannot be chosen, as in the console: read it in the answer, and give --alias a name of your own."
 	} else if k.proposed {
 		text += " Without a name, it gets the one the console\nproposes."
 	}

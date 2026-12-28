@@ -130,17 +130,18 @@ On a shared cluster, the platform gives the gateway a domain and its certificate
 that starts with the name of the gateway: a wildcard answers for a single gateway of the cluster.
 
 To give applications an AI model, create the gateway and the provider, then the model that names both.
+The name of the gateway is generated: read it in the answer of `create`.
 The key of the provider is a configuration of the template `ai-provider-key` the user creates: name it,
 never ask for its value.
 
 ```sh
 rmia secret list --template ai-provider-key -o json         # the keys there are
 rmia secret distribute <configuration>                      # makes the key available to the environment
-rmia ai gateway create assistants --file gateway.json       # who may call: tokenSource, rights
+rmia ai gateway create --alias assistants --file gateway.json   # who may call; answers ai-gateway-x7k2p9
 rmia ai provider create openai --set provider=openai --set credentialSecretName=<configuration>
 rmia ai model create chat --file model.json                 # gateway, model, providers in order
 rmia ai tool create erp --file tools.json                   # an MCP server behind the gateway
-rmia ai gateway apply assistants --wait 5m                  # then the provider, the model, the tool server
+rmia ai gateway apply ai-gateway-x7k2p9 --wait 5m           # then the provider, the model, the tool server
 rmia ai model status chat -o json                           # its address and an example of a call
 ```
 

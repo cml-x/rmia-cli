@@ -104,7 +104,7 @@ var aiKinds = []workloadKind{
 		about: `An AI gateway of RMIA Agent Router gives applications one address for the models of several
 providers, and agents one address for their tools. It says who may call: with tokenSource none,
 the default, it answers anyone who reaches it.`,
-		example: " assistants --set serviceType=internal",
+		proposed: true, generated: true, example: " --alias assistants --set serviceType=internal",
 		metrics: []string{"aiRequests", "aiModels", "aiTools"}, traced: true,
 	},
 	{
@@ -120,14 +120,14 @@ template ai-provider-key, named by credentialSecretName and distributed to the e
 		collection: "ai-models", componentType: "ai-route", console: "/agent-router", view: "model",
 		about: `A model is the name applications ask an AI gateway for, and the providers that answer, in order:
 the next one is tried when a provider cannot be reached or answers 429 or 5xx.`,
-		ofGateway: true, example: " chat --set gateway=assistants --set model=chat --set 'providers=[{\"name\":\"openai\",\"model\":\"<name at the provider>\"}]'",
+		ofGateway: true, example: " chat --set gateway=ai-gateway-x7k2p9 --set model=chat --set 'providers=[{\"name\":\"openai\",\"model\":\"<name at the provider>\"}]'",
 	},
 	{
 		command: "tool", path: "rmia ai tool", one: "tool server", many: "tool servers",
 		collection: "ai-tools", componentType: "ai-tools", console: "/agent-router", view: "tool",
 		about: `A tool server is an MCP server agents reach through an AI gateway, at /mcp/<name> unless a path is
 given. Agents see its tools as <name>__<tool>, those of the setting tools only when it is given.`,
-		ofGateway: true, example: " erp --set gateway=assistants --set host=mcp.example.com",
+		ofGateway: true, example: " erp --set gateway=ai-gateway-x7k2p9 --set host=mcp.example.com",
 	},
 }
 
@@ -171,7 +171,7 @@ func newAICommand(d Deps) *cobra.Command {
 		Long: `The objects of RMIA Agent Router in an environment: AI gateways, the providers of models, the
 models applications call and the tool servers agents use. Create the gateway and the providers
 first, then the models and the tool servers, which name them.`,
-		Example: "  rmia ai gateway list\n  rmia ai model list --gateway assistants",
+		Example: "  rmia ai gateway list\n  rmia ai model list --gateway ai-gateway-x7k2p9",
 	}
 	for _, k := range aiKinds {
 		cmd.AddCommand(newWorkloadCommand(d, k))

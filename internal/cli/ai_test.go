@@ -52,6 +52,9 @@ func TestAModelIsCreatedInItsCollection(t *testing.T) {
 
 func TestAnObjectOfAgentRouterNeedsAName(t *testing.T) {
 	for _, k := range aiKinds {
+		if k.generated {
+			continue
+		}
 		api := routerAPI(nil)
 		if _, err := runWith(t, depsWith(inProd(), api), "ai", k.command, "create"); err == nil || !strings.Contains(err.Error(), "give the name of the "+k.one) || api.last("POST").path != "" {
 			t.Errorf("%s: %v", k.command, err)
@@ -121,6 +124,18 @@ func TestTheFirstAccessPointOfAnAIGatewayStays(t *testing.T) {
 	api = routerAPI(map[string]string{"GET " + aiListenersPath: `{"enabled":true,"settings":{"listeners":[{"name":"web","protocol":"HTTP","port":8080}]}}`})
 	if _, err := runWith(t, depsWith(inProd(), api), "ai", "gateway", "listener", "add", "assistants", "--protocol", "TCP"); err == nil || api.last("PUT").path != "" {
 		t.Errorf("added to a list that is left aside: %v", err)
+	}
+}
+
+func TestAnAgentIsToldThatTheNameOfAGatewayIsGenerated(t *testing.T) {
+	api := routerAPI(nil)
+	agent := agentOf(t, depsWith(inProd(), api))
+	text, failed := callText(t, agent, "resource_create", map[string]any{"kind": "ai-gateway", "name": "assistants"})
+	if !failed || !strings.Contains(text, "generated") || !strings.Contains(text, "alias") || api.last("POST").path != "" {
+		t.Errorf("failed = %v, %s", failed, text)
+	}
+	if text, failed = callText(t, agent, "resource_create", map[string]any{"kind": "ai-gateway", "alias": "Assistants"}); failed || api.last("POST").body["alias"] != "Assistants" {
+		t.Errorf("failed = %v, %s", failed, text)
 	}
 }
 

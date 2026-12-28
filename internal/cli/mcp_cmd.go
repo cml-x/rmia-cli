@@ -255,7 +255,7 @@ func mcpFamily(name, verb string, kind mcpserver.Kind, kinds []mcpserver.Member,
 }
 
 func mcpFamilies() []mcpserver.Family {
-	optionalName := mcpserver.Arg{Name: "name", Description: "the name to give it; without one it gets the name the console proposes, which stream-cluster, stream-topic and the ai- kinds do not have: a name is needed for them. An api-gateway and an api-auth-gateway take none: theirs is generated, give an alias", Optional: true}
+	optionalName := mcpserver.Arg{Name: "name", Description: "the name to give it. An api-gateway, an api-auth-gateway and an ai-gateway take none: theirs is generated, give an alias and read the name in the answer. A stream-cluster, a stream-topic, an ai-provider, an ai-model and an ai-tool need one. Without a name, the others get the one the console proposes", Optional: true}
 	create := mcpFamily("resource_create", "create", mcpserver.Write, mcpKinds,
 		"Create an integration, an API, messaging or Agent Router object in the environment",
 		`Creates the object as the panel of the console does: the same checks, the same settings, the same policies added with it. The routes of an integration come inline (routes) or from a project (project, ref).
