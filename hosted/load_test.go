@@ -133,13 +133,22 @@ func TestACallOverTheLimitIsToldToComeBack(t *testing.T) {
 	if status := <-first; status != http.StatusOK {
 		t.Fatalf("the call under way answered %d", status)
 	}
-	third, err := call(server.URL, listEnvironments)
-	if err != nil {
-		t.Fatal(err)
-	}
-	third.Body.Close()
-	if third.StatusCode != http.StatusOK {
-		t.Fatalf("once the place is free: %d", third.StatusCode)
+	// The place is given back just after the answer of the first call is written: a call that
+	// arrives in between is refused, and tries again as an agent does.
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		third, err := call(server.URL, listEnvironments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		third.Body.Close()
+		if third.StatusCode == http.StatusOK {
+			break
+		}
+		if third.StatusCode != http.StatusServiceUnavailable || time.Now().After(deadline) {
+			t.Fatalf("once the place is free: %d", third.StatusCode)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
