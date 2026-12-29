@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cml-x/rmia-cli/internal/auth"
+	"github.com/cml-x/rmia-cli/internal/clusteragent"
 	"github.com/cml-x/rmia-cli/internal/config"
 	"github.com/cml-x/rmia-cli/internal/platform"
 	"github.com/cml-x/rmia-cli/internal/remote"
@@ -84,6 +85,8 @@ type Deps struct {
 	Addons        func() (AddonSwitch, error)
 	BusinessUnits func() (BusinessUnitLister, error)
 	API           func() (PlatformAPI, error)
+	// ClusterInstaller acts on a cluster that joins, from its kubeconfig; nil calls its API server.
+	ClusterInstaller func(kubeconfig []byte) (clusteragent.Installer, error)
 	// Programs runs the tools of the addons; nil runs those of the machine.
 	Programs Programs
 	// RemoteFile and AddonFile keep the servers of rmia remote and the addons of this machine;

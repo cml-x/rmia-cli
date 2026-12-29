@@ -23,12 +23,16 @@ type clusterEntry struct {
 	Labels      map[string]string `json:"labels,omitempty"`
 }
 
-// clusterMark is the state the console shows for a cluster: green when Healthy, gray otherwise,
-// with the status as the platform gives it.
+// clusterMark is the state the console shows for a cluster: green when Healthy, red when the
+// tunnel of a cluster that joined by itself is closed, gray otherwise, with the status as the
+// platform gives it.
 func clusterMark(c clusterEntry) (signal, label string) {
 	label = config.FirstOf(c.Status, "Unknown")
-	if c.Status == "Healthy" {
+	switch c.Status {
+	case "Healthy":
 		return "green", label
+	case "Unreachable":
+		return "red", label
 	}
 	return "gray", label
 }
@@ -105,7 +109,7 @@ Prints:   name, alias, region and state of each cluster; with -o json, the list 
 	}
 	s.bindBusinessUnit(list)
 	out.bind(list)
-	cmd.AddCommand(list, newClusterCreateCommand(d), newClusterDeleteCommand(d), newClusterStatusCommand(d), newClusterUpgradeCommand(d), newClusterAddonCommand(d, true), newClusterAddonCommand(d, false))
+	cmd.AddCommand(list, newClusterCreateCommand(d), newClusterJoinCommand(d), newClusterDeleteCommand(d), newClusterStatusCommand(d), newClusterUpgradeCommand(d), newClusterAddonCommand(d, true), newClusterAddonCommand(d, false))
 	return cmd
 }
 
