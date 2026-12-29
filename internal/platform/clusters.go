@@ -23,6 +23,7 @@ type Cluster struct {
 	Alias        string            `json:"alias,omitempty"`
 	APIServerURL string            `json:"apiServerURL,omitempty"`
 	Status       string            `json:"status,omitempty"`
+	Connection   string            `json:"connection,omitempty"`
 	Labels       map[string]string `json:"labels,omitempty"`
 	Base         *ClusterBase      `json:"base,omitempty"`
 	VaultAccess  *VaultAccess      `json:"vaultAccess,omitempty"`
@@ -33,6 +34,7 @@ type Cluster struct {
 type ClusterBase struct {
 	State       string            `json:"state"`
 	Message     string            `json:"message,omitempty"`
+	Connection  string            `json:"connection,omitempty"`
 	Elements    map[string]string `json:"elements,omitempty"`
 	VaultAccess *VaultAccess      `json:"vaultAccess,omitempty"`
 }

@@ -100,6 +100,9 @@ func printCluster(cmd *cobra.Command, c platform.Cluster) {
 	if c.Status != "" {
 		fmt.Fprintf(w, "  status    %s\n", c.Status)
 	}
+	if c.Connection != "" {
+		fmt.Fprintf(w, "  connection %s\n", connectionText(c.Connection))
+	}
 	keys := make([]string, 0, len(c.Labels))
 	for k := range c.Labels {
 		keys = append(keys, k)

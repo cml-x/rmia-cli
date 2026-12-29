@@ -50,7 +50,7 @@ needs the public keys of the cluster for that.
 Needs:    rmia login; the cluster registered (rmia cluster create); a business unit (rmia set-bu,
           --business-unit) or --org, the one the cluster serves.
 Writes:   nothing.
-Prints:   the state, the reason, and the state of each element; with -o json, the answer of the
+Prints:   the connection (direct or tunnel), the state, the reason, and the state of each element; with -o json, the answer of the
           platform.
 Next:     rmia cluster upgrade <name> when the state is none or failed.`,
 		Example: `  rmia cluster status paris-1
@@ -120,7 +120,21 @@ func printAccess(w io.Writer, cluster string, access *platform.VaultAccess) {
 	}
 }
 
+// connectionText says who opens the connection between the platform and a cluster.
+func connectionText(connection string) string {
+	switch connection {
+	case "tunnel":
+		return "tunnel (the cluster connects to the platform)"
+	case "direct":
+		return "direct (the platform connects to the cluster)"
+	}
+	return connection
+}
+
 func printBase(w io.Writer, cluster string, base platform.ClusterBase) {
+	if base.Connection != "" {
+		fmt.Fprintf(w, "Connection: %s\n", connectionText(base.Connection))
+	}
 	printAccess(w, cluster, base.VaultAccess)
 	fmt.Fprintf(w, "Base of %s: %s\n", cluster, mark(w, baseSignals[base.State], base.State))
 	switch base.State {

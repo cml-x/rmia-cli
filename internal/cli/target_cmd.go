@@ -20,6 +20,7 @@ type clusterEntry struct {
 	Description string            `json:"description,omitempty"`
 	Status      string            `json:"status,omitempty"`
 	Reason      string            `json:"reason,omitempty"`
+	Connection  string            `json:"connection,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
 }
 
@@ -73,12 +74,13 @@ cluster delete, add it to an addon of the platform, such as otel, with rmia clus
 		Use:   "list",
 		Short: "List the clusters available to the business unit, with their state",
 		Long: `Lists the clusters the business unit can place a target on, as the target dialog of the console
-does: alias, region, and state (green when Healthy). A target can only be created on a healthy
-cluster.
+does: alias, region, connection and state (green when Healthy). The connection is direct when the
+platform reaches the cluster (rmia cluster create), tunnel when the cluster reaches the platform
+(rmia cluster join). A target can only be created on a healthy cluster.
 
 Needs:    rmia login; rmia set-bu or --business-unit.
 Writes:   nothing.
-Prints:   name, alias, region and state of each cluster; with -o json, the list of the platform.`,
+Prints:   name, alias, region, connection and state of each cluster; with -o json, the list of the platform.`,
 		Example: `  rmia cluster list
   rmia cluster list -o json`,
 		Args: cobra.NoArgs,
@@ -98,10 +100,10 @@ Prints:   name, alias, region and state of each cluster; with -o json, the list 
 					return
 				}
 				tw := table(w)
-				fmt.Fprintln(tw, "NAME\tALIAS\tREGION\tSTATE")
+				fmt.Fprintln(tw, "NAME\tALIAS\tREGION\tCONNECTION\tSTATE")
 				for _, c := range clusters {
 					signal, label := clusterMark(c)
-					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", c.Name, orDash(c.Alias), orDash(c.Labels["region"]), mark(w, signal, label))
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", c.Name, orDash(c.Alias), orDash(c.Labels["region"]), orDash(c.Connection), mark(w, signal, label))
 				}
 				tw.Flush()
 			})

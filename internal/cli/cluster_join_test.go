@@ -250,3 +250,19 @@ func TestClusterMarkTellsAClosedTunnelFromAnUnknownState(t *testing.T) {
 		}
 	}
 }
+
+func TestClusterListTellsHowEachClusterIsConnected(t *testing.T) {
+	api := &fakeAPI{answers: map[string]string{"GET /cloud/v1/clusters?page=0&pageSize=100": `{"clusters":[
+		{"name":"paris-1","status":"Healthy","connection":"tunnel"},
+		{"name":"lyon-1","status":"Healthy","connection":"direct"},
+		{"name":"old-1","status":"Healthy"}]}`}}
+	out, err := runWith(t, depsWith(inBusinessUnit(nil), api), "cluster", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"CONNECTION", "tunnel", "direct"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}

@@ -91,3 +91,14 @@ func TestClusterStatusTellsWhetherTheConfigurationsCanBeRead(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestClusterStatusTellsWhoOpensTheConnection(t *testing.T) {
+	out := runBase(t, &baseAPI{answer: platform.ClusterBase{State: "ready", Connection: "tunnel"}}, "cluster", "status", "paris-1", "--business-unit", "bu-1")
+	if !strings.Contains(out, "Connection: tunnel (the cluster connects to the platform)") {
+		t.Errorf("no connection in:\n%s", out)
+	}
+	out = runBase(t, &baseAPI{answer: platform.ClusterBase{State: "ready"}}, "cluster", "status", "paris-1", "--business-unit", "bu-1")
+	if strings.Contains(out, "Connection") {
+		t.Errorf("a connection the platform did not tell in:\n%s", out)
+	}
+}
