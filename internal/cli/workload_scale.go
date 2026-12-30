@@ -24,8 +24,8 @@ type scaling struct {
 
 var scalings = map[string]scaling{
 	"integration":      {size: "c-compute-resource", limitCPU: "1", limitMemory: "512Mi", instances: "c-scale", auto: "c-scale"},
-	"api-gateway":      {size: "proxy-resources", limitCPU: "500m", limitMemory: "256Mi", instances: "proxy-resources", auto: "proxy-autoscale"},
-	"ai-gateway":       {size: "proxy-resources", limitCPU: "500m", limitMemory: "256Mi", instances: "proxy-resources", auto: "proxy-autoscale"},
+	"api-gateway":      {size: "proxy-resources", limitCPU: "500m", limitMemory: "256Mi", instances: "proxy-autoscale", auto: "proxy-autoscale"},
+	"ai-gateway":       {size: "proxy-resources", limitCPU: "500m", limitMemory: "256Mi", instances: "proxy-autoscale", auto: "proxy-autoscale"},
 	"api-auth-gateway": {size: "auth-gateway-resources", limitCPU: "1", limitMemory: "256Mi"},
 	"stream-cluster":   {size: "cms-resources", limitCPU: "1", limitMemory: "1Gi", instances: "cms-autoscaling", auto: "cms-autoscaling"},
 }

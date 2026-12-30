@@ -243,14 +243,25 @@ func TestTheLinesOfAnAIGatewaySayTheModelOrTheTool(t *testing.T) {
 
 func TestTheSizeOfAnAIGateway(t *testing.T) {
 	const base = "/platform/v1/ai-gateways/g1/envs/nabc/components/assistants/capacities"
-	api := routerAPI(map[string]string{"GET " + base: `{"capacities":[{"capacity":"proxy-resources","enabled":true,"settings":{"replicas":2}},{"capacity":"proxy-autoscale","enabled":false}]}`})
+	api := routerAPI(map[string]string{"GET " + base: `{"capacities":[{"capacity":"proxy-resources","enabled":true,"settings":{"limitCPU":"1"}},{"capacity":"proxy-autoscale","enabled":false}]}`})
 	if _, err := runWith(t, depsWith(inProd(), api), "ai", "gateway", "scale", "assistants", "--instances", "3", "--cpu", "250m"); err != nil {
 		t.Fatal(err)
 	}
-	put := api.last("PUT")
-	settings, _ := put.body["properties"].(map[string]any)
-	if put.path != base+"/proxy-resources" || settings["replicas"] != float64(3) || settings["requestCPU"] != "250m" {
-		t.Errorf("put = %+v", put)
+	want := map[string]string{
+		base + "/proxy-resources": `{"limitCPU":"1","requestCPU":"250m"}`,
+		base + "/proxy-autoscale": `{"replicas":3}`,
+	}
+	for _, call := range api.calls {
+		if call.method != "PUT" {
+			continue
+		}
+		if sent, _ := json.Marshal(call.body["properties"]); string(sent) != want[call.path] {
+			t.Errorf("%s %s", call.path, sent)
+		}
+		delete(want, call.path)
+	}
+	if len(want) != 0 {
+		t.Errorf("not written: %v", want)
 	}
 }
 
